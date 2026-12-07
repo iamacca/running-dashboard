@@ -23,14 +23,13 @@ concurrency:
 jobs:
   sync:
     # Non parte finché Supabase e Garmin non sono configurati
-    if: ${{ vars.SUPABASE_URL != '' && vars.GARMIN_API_BASE != '' }}
+    if: ${{ vars.SUPABASE_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-      GARMIN_TOKEN: ${{ secrets.GARMIN_TOKEN }}
-      GARMIN_API_BASE: ${{ vars.GARMIN_API_BASE }}
+      GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -1,2 +1,3 @@
 requests>=2.32
 fitdecode>=0.10
+garmin-connect-personal-api-python>=1.1

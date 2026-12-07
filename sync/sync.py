@@ -79,19 +79,19 @@ def main():
         return
 
     g = GarminPersonalAPI()
-    end = datetime.now(timezone.utc)
+    today = datetime.now(timezone.utc).date()
     acts, fits = [], {}
-    # La finestra massima per richiesta nelle API Garmin è di solito 24h: procediamo a giorni.
-    for i in range(args.days, 0, -1):
-        s = end - timedelta(days=i)
-        for summary in g.activities(s, s + timedelta(days=1)):
-            if not is_running(summary):
-                continue
-            a = normalize(summary)
-            acts.append(a)
-            raw_fit = g.fit_file(a["id"])
-            if raw_fit:
+    for summary in g.activities(today - timedelta(days=args.days), today):
+        if not is_running(summary):
+            continue
+        a = normalize(summary)
+        acts.append(a)
+        raw_fit = g.fit_file(a["id"])
+        if raw_fit:
+            try:
                 fits[a["id"]] = parse_fit(raw_fit)
+            except Exception as e:
+                print(f"  FIT illeggibile per {a['id']}: {e}")
     # dedup
     acts = list({a["id"]: a for a in acts}.values())
     print(f"{len(acts)} corse trovate")

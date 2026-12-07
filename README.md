@@ -37,8 +37,8 @@ Garmin Personal API ──(GitHub Action ogni notte)──> analisi ──> Supa
    In Authentication -> URL Configuration aggiungi l'URL di GitHub Pages ai Redirect URLs.
 2. **web/config.js**: inserisci Project URL e chiave anon.
 3. **GitHub**, Settings -> Secrets and variables -> Actions:
-   - Secrets: `SUPABASE_SERVICE_KEY`, `GARMIN_TOKEN`
-   - Variables: `SUPABASE_URL`, `GARMIN_API_BASE`
+   - Secrets: `SUPABASE_SERVICE_KEY`, `GARMIN_PERSONAL_API_KEY`
+   - Variables: `SUPABASE_URL`
 4. **Pages**: rendi il repo pubblico, poi Settings -> Pages -> Source: GitHub Actions.
 5. **Storico**: Actions -> Sync Garmin -> Run workflow con `days = 365`.
 
