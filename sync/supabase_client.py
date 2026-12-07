@@ -7,6 +7,11 @@ import os
 import requests
 
 
+def _check(r: requests.Response) -> None:
+    if not r.ok:
+        raise RuntimeError(f"Supabase {r.status_code} su {r.request.method} {r.url.split('?')[0]}: {r.text[:500]}")
+
+
 class Supabase:
     def __init__(self, url: str | None = None, key: str | None = None):
         self.url = (url or os.environ["SUPABASE_URL"]).rstrip("/") + "/rest/v1"
@@ -20,7 +25,7 @@ class Supabase:
 
     def select(self, table: str, params: dict | None = None) -> list[dict]:
         r = self.s.get(f"{self.url}/{table}", params=params or {}, timeout=30)
-        r.raise_for_status()
+        _check(r)
         return r.json()
 
     def upsert(self, table: str, rows: list[dict] | dict, on_conflict: str | None = None) -> list[dict]:
@@ -36,15 +41,15 @@ class Supabase:
             headers={"Prefer": "resolution=merge-duplicates,return=representation"},
             timeout=60,
         )
-        r.raise_for_status()
+        _check(r)
         return r.json()
 
     def update(self, table: str, match: dict, values: dict) -> None:
         params = {k: f"eq.{v}" for k, v in match.items()}
         r = self.s.patch(f"{self.url}/{table}", params=params, json=values, timeout=30)
-        r.raise_for_status()
+        _check(r)
 
     def delete(self, table: str, match: dict) -> None:
         params = {k: f"eq.{v}" for k, v in match.items()}
         r = self.s.delete(f"{self.url}/{table}", params=params, timeout=30)
-        r.raise_for_status()
+        _check(r)
