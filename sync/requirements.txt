@@ -1,0 +1,2 @@
+requests>=2.32
+fitdecode>=0.10

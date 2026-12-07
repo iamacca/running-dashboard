@@ -1,0 +1,278 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = (s) => document.querySelector(s);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+const TYPE_LABELS = { recovery: "Recupero", easy: "Facile", long: "Lungo", tempo: "Medio/soglia", intervals: "Ripetute", race: "Gara", rest: "Riposo" };
+const ZONES = ["Z1 recupero", "Z2 aerobico", "Z3 medio", "Z4 soglia", "Z5 VO2max"];
+const zoneColor = (i) => css(`--seq-${i + 1}`);
+
+const state = { activities: [], races: [], plans: [], planned: [], settings: null, charts: {} };
+
+// ---------- utilità ----------
+const fmtPace = (s) => { if (!s) return "–"; const m = Math.floor(s / 60), r = Math.round(s % 60); return `${m}:${String(r).padStart(2, "0")}/km`; };
+const fmtDur = (s) => { if (!s) return "–"; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = Math.round(s % 60); return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`; };
+const parseDur = (t) => { if (!t) return null; const p = t.split(":").map(Number); if (p.some(isNaN)) return null; return p.reduce((a, v) => a * 60 + v, 0); };
+const fmtDate = (d, opts = { day: "numeric", month: "short", year: "numeric" }) => new Date(d).toLocaleDateString("it-IT", opts);
+const isoDay = (d) => new Date(d).toISOString().slice(0, 10);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const weekStart = (d) => { const x = new Date(d); const wd = (x.getDay() + 6) % 7; x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - wd); return x; };
+
+// ---------- auth ----------
+async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  sb.auth.onAuthStateChange((_e, s) => { if (s) showApp(); });
+  if (session) showApp(); else $("#login").classList.remove("hidden");
+}
+
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = $("#login-email").value.trim();
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split("#")[0], shouldCreateUser: false } });
+  $("#login-msg").textContent = error ? `Errore: ${error.message}` : "Controlla la posta e apri il link.";
+});
+$("#logout").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
+
+let shown = false;
+async function showApp() {
+  if (shown) return; shown = true;
+  $("#login").classList.add("hidden");
+  $("#app").classList.remove("hidden");
+  await loadAll();
+  renderAll();
+}
+
+async function loadAll() {
+  const since = new Date(); since.setFullYear(since.getFullYear() - 2);
+  const [a, r, p, w, s] = await Promise.all([
+    sb.from("activities").select("id,start_time,name,sport,distance_m,duration_s,elevation_gain_m,avg_hr,max_hr,avg_cadence,avg_pace_s_per_km,vo2max,workout_type,trimp,hr_zone_s,decoupling_pct,effectiveness_score,effectiveness_text,planned_workout_id").gte("start_time", since.toISOString()).order("start_time", { ascending: false }),
+    sb.from("races").select("*").order("race_date"),
+    sb.from("training_plans").select("*").order("month", { ascending: false }),
+    sb.from("planned_workouts").select("*").order("day"),
+    sb.from("athlete_settings").select("*").eq("id", 1).maybeSingle(),
+  ]);
+  for (const res of [a, r, p, w]) if (res.error) console.error(res.error);
+  state.activities = a.data || [];
+  state.races = r.data || [];
+  state.plans = p.data || [];
+  state.planned = w.data || [];
+  state.settings = s.data;
+}
+
+function renderAll() { renderOverview(); renderWorkouts(); renderRaces(); renderPlan(); renderSettings(); }
+
+// ---------- tabs ----------
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x === b));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== `tab-${b.dataset.tab}`));
+}));
+
+// ---------- panoramica ----------
+function loadSeries() {
+  const daily = new Map();
+  for (const a of state.activities) if (a.trimp) { const d = isoDay(a.start_time); daily.set(d, (daily.get(d) || 0) + a.trimp); }
+  if (!daily.size) return [];
+  const start = new Date([...daily.keys()].sort()[0]); const end = new Date();
+  let ctl = 0, atl = 0; const out = [];
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const t = daily.get(isoDay(d)) || 0; ctl += (t - ctl) / 42; atl += (t - atl) / 7;
+    out.push({ day: isoDay(d), ctl, atl, tsb: ctl - atl });
+  }
+  return out;
+}
+
+function chartDefaults() {
+  Chart.defaults.color = css("--text-secondary");
+  Chart.defaults.borderColor = css("--grid");
+  Chart.defaults.font.family = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+  Chart.defaults.plugins.tooltip.backgroundColor = css("--surface-1");
+  Chart.defaults.plugins.tooltip.titleColor = css("--text-primary");
+  Chart.defaults.plugins.tooltip.bodyColor = css("--text-primary");
+  Chart.defaults.plugins.tooltip.borderColor = css("--border");
+  Chart.defaults.plugins.tooltip.borderWidth = 1;
+  Chart.defaults.interaction = { mode: "index", intersect: false };
+}
+
+function makeChart(id, cfg) { state.charts[id]?.destroy(); state.charts[id] = new Chart($(id), cfg); }
+
+function renderOverview() {
+  chartDefaults();
+  const acts = state.activities;
+  const now = new Date();
+  const wk = weekStart(now);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const sumKm = (from) => acts.filter((a) => new Date(a.start_time) >= from).reduce((s, a) => s + (a.distance_m || 0), 0) / 1000;
+  const load = loadSeries(); const last = load.at(-1) || { ctl: 0, atl: 0, tsb: 0 };
+  const nextRace = state.races.find((r) => new Date(r.race_date) >= new Date(isoDay(now)));
+  const recent = acts.filter((a) => a.effectiveness_score != null).slice(0, 10);
+  const avgScore = recent.length ? Math.round(recent.reduce((s, a) => s + a.effectiveness_score, 0) / recent.length) : null;
+  const tsbLabel = last.tsb > 5 ? "fresco" : last.tsb < -20 ? "affaticato" : "in equilibrio";
+
+  $("#tiles").innerHTML = [
+    ["Questa settimana", `${sumKm(wk).toFixed(1)} km`, `${acts.filter((a) => new Date(a.start_time) >= wk).length} uscite`],
+    ["Questo mese", `${sumKm(monthStart).toFixed(1)} km`, now.toLocaleDateString("it-IT", { month: "long" })],
+    ["Fitness", last.ctl.toFixed(0), "carico medio 42 giorni"],
+    ["Forma", `${last.tsb >= 0 ? "+" : ""}${last.tsb.toFixed(0)}`, tsbLabel],
+    ["Efficacia media", avgScore != null ? `${avgScore}/100` : "–", "ultimi 10 allenamenti"],
+    ["Prossima gara", nextRace ? `${Math.ceil((new Date(nextRace.race_date) - now) / 864e5)} gg` : "–", nextRace ? esc(nextRace.name) : "aggiungine una"],
+  ].map(([l, v, s]) => `<div class="tile"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join("");
+
+  // Km a settimana (16 settimane)
+  const weeks = [];
+  for (let i = 15; i >= 0; i--) { const d = new Date(wk); d.setDate(d.getDate() - 7 * i); weeks.push(d); }
+  const weekly = weeks.map((w) => { const e = new Date(w); e.setDate(e.getDate() + 7); return acts.filter((a) => { const t = new Date(a.start_time); return t >= w && t < e; }); });
+  const wLabels = weeks.map((w) => fmtDate(w, { day: "numeric", month: "short" }));
+  makeChart("#ch-weekly", {
+    type: "bar",
+    data: { labels: wLabels, datasets: [{ label: "Km", data: weekly.map((l) => +(l.reduce((s, a) => s + (a.distance_m || 0), 0) / 1000).toFixed(1)), backgroundColor: css("--series-1"), borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: "bottom", maxBarThickness: 28 }] },
+    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${c.parsed.y} km` } } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, title: { display: true, text: "km" } } } },
+  });
+
+  // Fitness / fatica (ultimi 120 giorni)
+  const l120 = load.slice(-120);
+  makeChart("#ch-load", {
+    type: "line",
+    data: { labels: l120.map((d) => fmtDate(d.day, { day: "numeric", month: "short" })), datasets: [
+      { label: "Fitness (CTL)", data: l120.map((d) => +d.ctl.toFixed(1)), borderColor: css("--series-1"), backgroundColor: css("--series-1"), borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.3 },
+      { label: "Fatica (ATL)", data: l120.map((d) => +d.atl.toFixed(1)), borderColor: css("--series-2"), backgroundColor: css("--series-2"), borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.3 },
+    ] },
+    options: { plugins: { legend: { position: "top", align: "start", labels: { boxWidth: 10, boxHeight: 10 } } }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true, title: { display: true, text: "TRIMP/giorno" } } } },
+  });
+
+  // Passo corse facili per settimana
+  const easyPace = weekly.map((l) => { const e = l.filter((a) => ["easy", "long", "recovery"].includes(a.workout_type) && a.distance_m && a.duration_s); const d = e.reduce((s, a) => s + a.distance_m, 0); return d ? Math.round(e.reduce((s, a) => s + a.duration_s, 0) / (d / 1000)) : null; });
+  makeChart("#ch-pace", {
+    type: "line",
+    data: { labels: wLabels, datasets: [{ label: "Passo medio", data: easyPace, borderColor: css("--series-3"), backgroundColor: css("--series-3"), borderWidth: 2, pointRadius: 4, pointBorderColor: css("--surface-1"), pointBorderWidth: 2, spanGaps: true, tension: 0.3 }] },
+    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${fmtPace(c.parsed.y)}` } } }, scales: { x: { grid: { display: false } }, y: { reverse: true, ticks: { callback: (v) => fmtPace(v).replace("/km", "") }, title: { display: true, text: "min/km" } } } },
+  });
+
+  // Zone ultime 4 settimane
+  const z4 = new Date(); z4.setDate(z4.getDate() - 28);
+  const zt = [0, 0, 0, 0, 0];
+  for (const a of acts) if (new Date(a.start_time) >= z4 && a.hr_zone_s) a.hr_zone_s.forEach((s, i) => (zt[i] += s || 0));
+  const ztot = zt.reduce((a, b) => a + b, 0) || 1;
+  makeChart("#ch-zones", {
+    type: "bar",
+    data: { labels: ZONES, datasets: [{ label: "Tempo", data: zt.map((s) => +(s / 3600).toFixed(2)), backgroundColor: ZONES.map((_, i) => zoneColor(i)), borderRadius: { topRight: 4, bottomRight: 4 }, borderSkipped: "left", maxBarThickness: 22 }] },
+    options: { indexAxis: "y", interaction: { mode: "nearest", intersect: false, axis: "y" }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${fmtDur(zt[c.dataIndex])} (${Math.round((zt[c.dataIndex] / ztot) * 100)}%)` } } }, scales: { x: { beginAtZero: true, title: { display: true, text: "ore" } }, y: { grid: { display: false } } } },
+  });
+
+  // Record
+  const runs = acts.filter((a) => a.distance_m && a.duration_s);
+  const best = (min) => runs.filter((a) => a.distance_m >= min).sort((a, b) => a.avg_pace_s_per_km - b.avg_pace_s_per_km)[0];
+  const longest = [...runs].sort((a, b) => b.distance_m - a.distance_m)[0];
+  const rows = [
+    ["Corsa più lunga", longest && `${(longest.distance_m / 1000).toFixed(1)} km`, longest],
+    ["Passo migliore su 5 km o più", best(5000) && fmtPace(best(5000).avg_pace_s_per_km), best(5000)],
+    ["Passo migliore su 10 km o più", best(10000) && fmtPace(best(10000).avg_pace_s_per_km), best(10000)],
+    ["Passo migliore su 21 km o più", best(21000) && fmtPace(best(21000).avg_pace_s_per_km), best(21000)],
+  ];
+  $("#records").innerHTML = "<tr><th>Record</th><th>Valore</th><th>Data</th></tr>" + rows.map(([l, v, a]) => `<tr><td>${l}</td><td>${v || "–"}</td><td>${a ? fmtDate(a.start_time) : "–"}</td></tr>`).join("");
+}
+
+// ---------- allenamenti ----------
+function scoreBadge(s) {
+  if (s == null) return "";
+  const cls = s >= 70 ? "good" : s >= 50 ? "ok" : "bad";
+  const icon = s >= 70 ? "✓" : s >= 50 ? "~" : "!";
+  return `<span class="badge ${cls}" title="Efficacia">${icon} ${s}/100</span>`;
+}
+function zoneBar(z) {
+  if (!z) return "";
+  const t = z.reduce((a, b) => a + (b || 0), 0) || 1;
+  return `<div class="zonebar" role="img" aria-label="${ZONES.map((n, i) => `${n} ${Math.round((z[i] / t) * 100)}%`).join(", ")}">${z.map((s, i) => s ? `<span style="flex:${s};background:${zoneColor(i)}" title="${ZONES[i]}: ${fmtDur(s)} (${Math.round((s / t) * 100)}%)"></span>` : "").join("")}</div>`;
+}
+const zoneLegend = () => `<div class="zonelegend">${ZONES.map((n, i) => `<span><i style="background:${zoneColor(i)}"></i>${n}</span>`).join("")}</div>`;
+
+function renderWorkouts() {
+  if (!state.activities.length) { $("#workout-list").innerHTML = `<div class="card"><p class="muted">Nessun allenamento ancora. Arriveranno con la prima sincronizzazione da Garmin.</p></div>`; return; }
+  $("#workout-list").innerHTML = `<div class="card">${zoneLegend()}</div>` + state.activities.slice(0, 100).map((a) => `
+    <div class="card workout">
+      <div class="head">
+        <div><h2>${esc(a.name || "Corsa")}</h2><span class="muted">${fmtDate(a.start_time, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span> <span class="tag">${TYPE_LABELS[a.workout_type] || "–"}</span></div>
+        ${scoreBadge(a.effectiveness_score)}
+      </div>
+      <div class="stats">${((a.distance_m || 0) / 1000).toFixed(2)} km · ${fmtDur(a.duration_s)} · ${fmtPace(a.avg_pace_s_per_km)}${a.avg_hr ? ` · FC ${Math.round(a.avg_hr)}` : ""}${a.elevation_gain_m ? ` · D+ ${Math.round(a.elevation_gain_m)} m` : ""}${a.trimp ? ` · carico ${Math.round(a.trimp)}` : ""}</div>
+      ${zoneBar(a.hr_zone_s)}
+      <p>${esc(a.effectiveness_text || "Analisi in arrivo alla prossima sincronizzazione.")}</p>
+    </div>`).join("");
+}
+
+// ---------- gare ----------
+function renderRaces() {
+  const today = isoDay(new Date());
+  const up = state.races.filter((r) => r.race_date >= today);
+  const past = state.races.filter((r) => r.race_date < today).reverse();
+  const card = (r, future) => `
+    <div class="card">
+      <div class="row">
+        <div><h2>${esc(r.name)} <span class="tag">Priorità ${r.priority}</span></h2>
+          <span class="muted">${fmtDate(r.race_date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${r.distance_km} km${r.location ? ` · ${esc(r.location)}` : ""}</span></div>
+        ${future ? `<div class="countdown">${Math.ceil((new Date(r.race_date) - new Date(today)) / 864e5)} gg</div>` : ""}
+      </div>
+      <p>${r.goal_time_s ? `Obiettivo ${fmtDur(r.goal_time_s)} (${fmtPace(r.goal_time_s / r.distance_km)})` : ""}${r.result_time_s ? ` · Risultato ${fmtDur(r.result_time_s)}` : ""}</p>
+      ${r.notes ? `<p class="muted">${esc(r.notes)}</p>` : ""}
+      ${r.url && /^https?:\/\//.test(r.url) ? `<p><a href="${esc(r.url)}" target="_blank" rel="noopener">Sito della gara</a></p>` : ""}
+      <button class="btn small" data-del="${r.id}">Elimina</button>
+    </div>`;
+  $("#race-list").innerHTML = `<h2>In programma</h2>${up.map((r) => card(r, true)).join("") || '<p class="muted">Nessuna gara in programma.</p>'}<h2>Passate</h2>${past.map((r) => card(r, false)).join("") || '<p class="muted">Nessuna.</p>'}`;
+  document.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!window.confirm("Eliminare questa gara?")) return;
+    const { error } = await sb.from("races").delete().eq("id", b.dataset.del);
+    if (error) return alert(error.message);
+    state.races = state.races.filter((r) => r.id !== b.dataset.del); renderRaces(); renderOverview();
+  }));
+}
+
+$("#race-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const row = { name: f.get("name"), race_date: f.get("race_date"), distance_km: +f.get("distance_km"), location: f.get("location") || null, priority: f.get("priority"), goal_time_s: parseDur(f.get("goal")), url: f.get("url") || null, notes: f.get("notes") || null };
+  const { data, error } = await sb.from("races").insert(row).select().single();
+  if (error) return alert(error.message);
+  state.races.push(data); state.races.sort((a, b) => a.race_date.localeCompare(b.race_date));
+  e.target.reset(); renderRaces(); renderOverview();
+});
+
+// ---------- piano ----------
+function renderPlan() {
+  const sel = $("#plan-month");
+  if (!state.plans.length) { $("#plan-title").textContent = "Piano"; $("#plan-summary").textContent = "Nessun piano ancora. Il primo arriva a inizio mese, costruito sulle tue gare e sul mese precedente."; sel.classList.add("hidden"); $("#plan-list").innerHTML = ""; return; }
+  if (!sel.options.length) {
+    sel.innerHTML = state.plans.map((p) => `<option value="${p.id}">${fmtDate(p.month, { month: "long", year: "numeric" })}</option>`).join("");
+    sel.addEventListener("change", renderPlan);
+  }
+  const plan = state.plans.find((p) => p.id === sel.value) || state.plans[0];
+  $("#plan-title").textContent = `Piano di ${fmtDate(plan.month, { month: "long", year: "numeric" })}`;
+  $("#plan-summary").textContent = plan.summary || "";
+  const today = isoDay(new Date());
+  const byId = new Map(state.activities.map((a) => [a.id, a]));
+  const items = state.planned.filter((w) => w.plan_id === plan.id);
+  $("#plan-list").innerHTML = items.map((w) => {
+    const done = w.completed_activity_id && byId.get(w.completed_activity_id);
+    const status = w.workout_type === "rest" ? ["todo", "Riposo"] : done ? ["done", `✓ Fatto · ${done.effectiveness_score ?? "–"}/100`] : w.day < today ? ["missed", "✗ Saltato"] : ["todo", "Da fare"];
+    const target = [w.target_distance_km && `${w.target_distance_km} km`, w.target_duration_min && `${w.target_duration_min} min`, w.target_pace, w.target_hr_zone].filter(Boolean).join(" · ");
+    return `<div class="card plan-item"><div class="day">${fmtDate(w.day, { weekday: "short", day: "numeric", month: "short" })}</div>
+      <div><strong>${esc(w.title)}</strong> <span class="tag">${TYPE_LABELS[w.workout_type] || w.workout_type}</span>${target ? `<div class="muted">${esc(target)}</div>` : ""}${w.description ? `<div>${esc(w.description)}</div>` : ""}</div>
+      <div class="status ${status[0]}">${status[1]}</div></div>`;
+  }).join("");
+}
+
+// ---------- impostazioni ----------
+function renderSettings() {
+  const s = state.settings || {}; const f = $("#settings-form");
+  f.hr_max.value = s.hr_max ?? ""; f.hr_rest.value = s.hr_rest ?? ""; f.lthr.value = s.lthr ?? "";
+  f.threshold_pace.value = s.threshold_pace_s_per_km ? fmtPace(s.threshold_pace_s_per_km).replace("/km", "") : "";
+}
+$("#settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target; const n = (v) => (v === "" ? null : +v);
+  const row = { id: 1, hr_max: n(f.hr_max.value), hr_rest: n(f.hr_rest.value), lthr: n(f.lthr.value), threshold_pace_s_per_km: parseDur(f.threshold_pace.value), updated_at: new Date().toISOString() };
+  const { error } = await sb.from("athlete_settings").upsert(row);
+  $("#settings-msg").textContent = error ? `Errore: ${error.message}` : "Salvato. Le analisi si aggiornano alla prossima sincronizzazione.";
+});
+
+init();

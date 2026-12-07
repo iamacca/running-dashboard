@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Running dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="login" class="screen hidden">
+    <div class="card login-card">
+      <h1>Running dashboard</h1>
+      <p class="muted">Inserisci la tua email: ti arriva un link per entrare.</p>
+      <form id="login-form">
+        <input type="email" id="login-email" required placeholder="email" autocomplete="email">
+        <button type="submit">Invia link</button>
+      </form>
+      <p id="login-msg" class="muted"></p>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <header>
+      <h1>Running dashboard</h1>
+      <nav>
+        <button data-tab="overview" class="active">Panoramica</button>
+        <button data-tab="workouts">Allenamenti</button>
+        <button data-tab="races">Gare</button>
+        <button data-tab="plan">Piano</button>
+        <button data-tab="settings">Impostazioni</button>
+      </nav>
+      <button id="logout" class="ghost">Esci</button>
+    </header>
+
+    <main>
+      <section id="tab-overview" class="tab">
+        <div class="tiles" id="tiles"></div>
+        <div class="grid">
+          <div class="card"><h2>Km a settimana</h2><p class="muted">Ultime 16 settimane</p><canvas id="ch-weekly"></canvas></div>
+          <div class="card"><h2>Forma e fatica</h2><p class="muted">Fitness (42 giorni) e fatica (7 giorni) dal carico TRIMP</p><canvas id="ch-load"></canvas></div>
+          <div class="card"><h2>Passo delle corse facili</h2><p class="muted">Media settimanale; più in basso è più veloce</p><canvas id="ch-pace"></canvas></div>
+          <div class="card"><h2>Tempo nelle zone di FC</h2><p class="muted">Ultime 4 settimane</p><canvas id="ch-zones"></canvas></div>
+        </div>
+        <div class="card"><h2>Record</h2><table class="table" id="records"></table></div>
+      </section>
+
+      <section id="tab-workouts" class="tab hidden">
+        <div id="workout-list"></div>
+      </section>
+
+      <section id="tab-races" class="tab hidden">
+        <div class="card">
+          <h2>Aggiungi gara</h2>
+          <form id="race-form" class="form-grid">
+            <label>Nome<input name="name" required></label>
+            <label>Data<input name="race_date" type="date" required></label>
+            <label>Distanza (km)<input name="distance_km" type="number" step="0.001" min="0" required></label>
+            <label>Luogo<input name="location"></label>
+            <label>Priorità
+              <select name="priority">
+                <option value="A">A (obiettivo stagionale)</option>
+                <option value="B" selected>B (importante)</option>
+                <option value="C">C (allenamento)</option>
+              </select>
+            </label>
+            <label>Obiettivo (hh:mm:ss)<input name="goal" placeholder="1:45:00"></label>
+            <label>Link<input name="url" type="url"></label>
+            <label class="wide">Note<textarea name="notes" rows="2"></textarea></label>
+            <button type="submit">Salva gara</button>
+          </form>
+        </div>
+        <div id="race-list"></div>
+      </section>
+
+      <section id="tab-plan" class="tab hidden">
+        <div class="card">
+          <div class="row">
+            <h2 id="plan-title">Piano</h2>
+            <select id="plan-month"></select>
+          </div>
+          <p id="plan-summary"></p>
+        </div>
+        <div id="plan-list"></div>
+      </section>
+
+      <section id="tab-settings" class="tab hidden">
+        <div class="card">
+          <h2>Parametri atleta</h2>
+          <p class="muted">Servono per zone di FC e carico. Se li lasci vuoti li stimo dai tuoi dati.</p>
+          <form id="settings-form" class="form-grid">
+            <label>FC massima<input name="hr_max" type="number"></label>
+            <label>FC a riposo<input name="hr_rest" type="number"></label>
+            <label>FC di soglia (LTHR)<input name="lthr" type="number"></label>
+            <label>Passo soglia (m:ss/km)<input name="threshold_pace" placeholder="4:30"></label>
+            <button type="submit">Salva</button>
+          </form>
+          <p id="settings-msg" class="muted"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+name: Importa piano mensile
+
+on:
+  push:
+    branches: [main]
+    paths: ["plans/*.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r sync/requirements.txt
+      - name: Importa i piani modificati
+        run: |
+          files=$(git diff --name-only HEAD~1 HEAD -- 'plans/*.json' 2>/dev/null || ls plans/*.json)
+          [ -z "$files" ] && files=$(ls plans/*.json 2>/dev/null | tail -1)
+          for f in $files; do [ -f "$f" ] && (cd sync && python import_plan.py "../$f"); done

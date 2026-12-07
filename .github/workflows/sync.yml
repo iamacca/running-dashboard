@@ -1,0 +1,47 @@
+name: Sync Garmin
+
+on:
+  schedule:
+    - cron: "15 4 * * *"   # ogni notte alle 5:15 ora italiana (inverno)
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Giorni da scaricare (es. 365 per lo storico)"
+        default: "3"
+      reanalyze:
+        description: "Ricalcola le analisi di tutte le attività già salvate"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      GARMIN_TOKEN: ${{ secrets.GARMIN_TOKEN }}
+      GARMIN_API_BASE: ${{ vars.GARMIN_API_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: sync/requirements.txt
+      - run: pip install -r sync/requirements.txt
+      - name: Sync
+        working-directory: sync
+        run: |
+          if [ "${{ inputs.reanalyze }}" = "true" ]; then
+            python sync.py --reanalyze
+          else
+            python sync.py --days "${{ inputs.days || '3' }}"
+          fi
