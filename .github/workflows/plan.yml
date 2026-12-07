@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   import:
+    if: ${{ vars.SUPABASE_URL != '' }}
     runs-on: ubuntu-latest
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
