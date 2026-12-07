@@ -120,6 +120,16 @@ def classify(a: dict, zones: list[float], laps: list[dict], race_dates: set[date
         return "race"
     if planned and planned.get("workout_type") in TYPE_LABELS:
         return planned["workout_type"]
+    # Il nome che dai all'attività su Garmin vince sulle stime
+    name = (a.get("name") or "").lower()
+    for words, t in ((("gara", "race", "maratona", "mezza"), "race"),
+                     (("ripetute", "interval", "fartlek", "test"), "intervals"),
+                     (("lungo", "long"), "long"),
+                     (("medio", "soglia", "tempo", "progressivo"), "tempo"),
+                     (("recupero", "rigenerante", "scarico"), "recovery"),
+                     (("lento", "facile", "easy"), "easy")):
+        if any(w in name for w in words):
+            return t
     total = sum(zones) or 1
     high = (zones[3] + zones[4]) / total
     mid = zones[2] / total

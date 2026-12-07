@@ -14,8 +14,13 @@ from garmin_client import GarminPersonalAPI, is_running, normalize
 from supabase_client import Supabase
 
 
-def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict]) -> None:
-    settings_row = (db.select("athlete_settings", {"id": "eq.1"}) or [None])[0]
+def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garmin_hr: dict | None = None) -> None:
+    settings_row = (db.select("athlete_settings", {"id": "eq.1"}) or [None])[0] or {}
+    # I valori inseriti a mano nella dashboard vincono; altrimenti si usano quelli di Garmin.
+    for k, v in (garmin_hr or {}).items():
+        if not settings_row.get(k):
+            settings_row[k] = v
+    print("Parametri FC:", ", ".join(k for k in ("hr_max", "hr_rest", "lthr") if settings_row.get(k)) or "stimati")
     history = db.select("activities", {"select": "id,start_time,max_hr,trimp", "order": "start_time.asc"})
     s = an.Settings.from_row(settings_row).filled(history + acts)
     bounds = an.zone_bounds(s)
@@ -31,6 +36,7 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict]) -> N
             d = date.fromisoformat(h["start_time"][:10])
             daily[d] = daily.get(d, 0) + h["trimp"]
 
+    counts: dict[str, int] = {}
     for a in sorted(acts, key=lambda x: x["start_time"]):
         fit = fits.get(a["id"], {"records": [], "laps": a.get("laps") or []})
         day = date.fromisoformat(str(a["start_time"])[:10])
@@ -61,7 +67,9 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict]) -> N
         db.upsert("activities", a, on_conflict="id")
         if p and not p.get("completed_activity_id"):
             db.update("planned_workouts", {"id": p["id"]}, {"completed_activity_id": a["id"]})
-        print(f"{day} {wtype:9s} {score:3d}/100  {a.get('name')}")
+        # Il repo è pubblico e i log delle Action sono visibili a tutti: nessun dettaglio personale nei log.
+        counts[wtype] = counts.get(wtype, 0) + 1
+    print("Analizzate:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nessuna")
 
 
 def main():
@@ -75,7 +83,12 @@ def main():
         acts = db.select("activities", {"order": "start_time.asc"})
         for a in acts:
             a.pop("synced_at", None)
-        analyse_and_save(db, acts, {})
+        garmin_hr = {}
+        try:
+            garmin_hr = GarminPersonalAPI().hr_settings()
+        except SystemExit:
+            pass
+        analyse_and_save(db, acts, {}, garmin_hr)
         return
 
     g = GarminPersonalAPI()
@@ -91,11 +104,11 @@ def main():
             try:
                 fits[a["id"]] = parse_fit(raw_fit)
             except Exception as e:
-                print(f"  FIT illeggibile per {a['id']}: {e}")
+                print(f"  FIT illeggibile: {type(e).__name__}")
     # dedup
     acts = list({a["id"]: a for a in acts}.values())
     print(f"{len(acts)} corse trovate")
-    analyse_and_save(db, acts, fits)
+    analyse_and_save(db, acts, fits, g.hr_settings())
 
 
 if __name__ == "__main__":

@@ -37,12 +37,30 @@ class GarminPersonalAPI:
                 return out
             offset += PAGE
 
+    def hr_settings(self) -> dict:
+        """FC massima, a riposo e di soglia impostate su Garmin (se disponibili)."""
+        try:
+            data = self.client.get_heart_rate_zones() or []
+        except Exception:
+            return {}
+        items = data if isinstance(data, list) else [data]
+        items.sort(key=lambda z: 0 if str(z.get("sport", "")).upper() == "RUNNING" else 1)
+        for z in items:
+            out = {
+                "hr_max": z.get("maxHeartRateUsed"),
+                "hr_rest": z.get("restingHeartRateUsed") or z.get("restingHrAutoUpdateUsed"),
+                "lthr": z.get("lactateThresholdHeartRateUsed"),
+            }
+            if out["hr_max"]:
+                return {k: v for k, v in out.items() if v}
+        return {}
+
     def fit_file(self, activity_id: str) -> bytes | None:
         """File originale dell'attività (ZIP con dentro il .FIT)."""
         try:
             data = self.client.download_activity(activity_id)
         except Exception as e:  # file non disponibile: si analizza solo il riepilogo
-            print(f"  FIT non disponibile per {activity_id}: {e}")
+            print(f"  FIT non disponibile: {type(e).__name__}")
             return None
         if data[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(data)) as z:
