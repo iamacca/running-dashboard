@@ -32,6 +32,9 @@
 #tab-routes .leaflet-control-attribution a { color: #ccc; }
 #tab-routes .leaflet-bar a { background: #1f1f1f; color: #fff; border-color: #333; }
 
+#tab-routes .map-legend { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; flex-wrap: wrap; }
+#tab-routes .map-legend span { display: inline-block; width: 22px; height: 0; border-top: 4px solid var(--accent); }
+#tab-routes .map-legend .lg-piste { border-top: 3px dashed #4f8af0; margin-left: 10px; }
 #tab-routes .route-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 18px 0 8px; }
 #tab-routes .route-kpis .kpi { grid-column: auto; }
 #tab-routes .route-kpis .v { font-family: var(--display); font-weight: 800; font-size: 36px; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -50,6 +53,10 @@
 #tab-routes .match { font: 600 11px var(--body); letter-spacing: .08em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
 #tab-routes .match.good { background: var(--accent); color: var(--on-accent); }
 #tab-routes .match.ok { background: #3a2a10; color: var(--warning); }
+#tab-routes .check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--text-primary); cursor: pointer; }
+#tab-routes .check input { width: 20px; height: 20px; padding: 0; accent-color: var(--accent); flex: none; }
+#tab-routes .alt .piste-bad { color: var(--warning); }
+#tab-routes .alt .piste-ok { color: var(--accent); }
 #tab-routes .warnbox { border-radius: 14px; background: #2a1f0c; color: #ffd79a; padding: 12px 14px; font-size: 13px; margin-bottom: 14px; }
 #tab-routes .warnbox b { color: var(--warning); }
 
