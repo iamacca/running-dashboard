@@ -103,7 +103,11 @@ def _start_time(summary: dict) -> str:
 def normalize(summary: dict) -> dict:
     """Converte un riepilogo Garmin nel formato della tabella `activities`."""
     distance = _first(summary, "distance", "distanceInMeters")
-    duration = _first(summary, "movingDuration", "duration", "durationInSeconds")
+    # Nelle attività al chiuso (CrossFit, cardio, nuoto in vasca) Garmin mette movingDuration a 0:
+    # si usa la durata totale. Per le corse si preferisce il tempo in movimento, se valido.
+    total = _first(summary, "duration", "durationInSeconds", "elapsedDuration")
+    moving = summary.get("movingDuration")
+    duration = moving if moving and "run" in _type_key(summary) else (total or moving)
     pace = duration / (distance / 1000) if distance and duration and "run" in _type_key(summary) else None
     return {
         "id": str(_first(summary, "activityId", "summaryId")),
