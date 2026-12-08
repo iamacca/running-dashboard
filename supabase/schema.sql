@@ -23,6 +23,7 @@ create table if not exists athlete_settings (
   threshold_pace_s_per_km int, -- passo soglia in secondi/km
   utmb_index int,            -- UTMB Index generale
   itra_score int,            -- ITRA Performance Index
+  weekly_schedule jsonb,     -- settimana tipo: {"mon": {"acts": ["crossfit"], "note": ""}, ...}
   updated_at timestamptz default now()
 );
 insert into athlete_settings (id) values (1) on conflict do nothing;

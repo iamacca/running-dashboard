@@ -61,7 +61,7 @@ async function loadAll() {
   state.settings = s.data;
 }
 
-function renderAll() { renderOverview(); renderWorkouts(); renderRaces(); renderPlan(); renderSettings(); }
+function renderAll() { renderOverview(); renderWorkouts(); renderRaces(); renderPlan(); renderSettings(); renderWeek(); }
 
 // ---------- tabs ----------
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
@@ -294,6 +294,28 @@ $("#settings-form").addEventListener("submit", async (e) => {
   const row = { id: 1, hr_max: n(f.hr_max.value), hr_rest: n(f.hr_rest.value), lthr: n(f.lthr.value), threshold_pace_s_per_km: parseDur(f.threshold_pace.value), utmb_index: n(f.utmb_index.value), itra_score: n(f.itra_score.value), updated_at: new Date().toISOString() };
   const { error } = await sb.from("athlete_settings").upsert(row);
   $("#settings-msg").textContent = error ? `Errore: ${error.message}` : "Salvato. Le analisi si aggiornano alla prossima sincronizzazione.";
+});
+
+// ---------- settimana tipo ----------
+const WEEK_DAYS = [["mon", "Lunedì"], ["tue", "Martedì"], ["wed", "Mercoledì"], ["thu", "Giovedì"], ["fri", "Venerdì"], ["sat", "Sabato"], ["sun", "Domenica"]];
+const WEEK_ACTS = [["run", "Corsa"], ["long", "Lungo"], ["club", "Running club"], ["crossfit", "CrossFit"], ["gym", "Palestra"], ["swim", "Nuoto"], ["bike", "Bici"], ["rest", "Riposo"]];
+function renderWeek() {
+  const w = state.settings?.weekly_schedule || {};
+  $("#week-grid").innerHTML = WEEK_DAYS.map(([d, label]) => `
+    <div class="week-row"><div class="day-name">${label}</div>
+      <div class="chips">${WEEK_ACTS.map(([a, al]) => `<label class="chip"><input type="checkbox" name="${d}" value="${a}" ${(w[d]?.acts || []).includes(a) ? "checked" : ""}>${al}</label>`).join("")}</div>
+      <input class="note" name="${d}_note" placeholder="Note (es. orario, durata, intensità)" value="${esc(w[d]?.note || "")}">
+    </div>`).join("");
+}
+$("#week-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target; const sched = {};
+  for (const [d] of WEEK_DAYS) {
+    sched[d] = { acts: [...f.querySelectorAll(`input[name=${d}]:checked`)].map((i) => i.value), note: f.elements[`${d}_note`].value.trim() };
+  }
+  const { error } = await sb.from("athlete_settings").upsert({ id: 1, weekly_schedule: sched, updated_at: new Date().toISOString() });
+  if (!error) state.settings = { ...(state.settings || {}), weekly_schedule: sched };
+  $("#week-msg").textContent = error ? `Errore: ${error.message}` : "Salvata. Il coach la userà dal prossimo piano.";
 });
 
 init();

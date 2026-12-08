@@ -130,6 +130,7 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
             "threshold_pace": an.fmt_pace(s.get("threshold_pace_s_per_km")) if s.get("threshold_pace_s_per_km") else None,
             "vo2max_latest": vo2[-1] if vo2 else None,
             "utmb_index": s.get("utmb_index"), "itra_score": s.get("itra_score"),
+            "weekly_schedule": s.get("weekly_schedule"),
         },
         "month_totals": {
             "runs": len(in_month),
