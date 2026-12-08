@@ -38,7 +38,10 @@ def _r(x, n=1):
 def build_summary(month: str, activities: list[dict], races: list[dict], settings: dict | None,
                   plans: list[dict], planned: list[dict]) -> dict:
     first, last = _month_bounds(month)
-    acts = sorted(activities, key=lambda a: a["start_time"])
+    everything = sorted(activities, key=lambda a: a["start_time"])
+    is_run = lambda a: "run" in (a.get("sport") or "running").lower()  # noqa: E731
+    acts = [a for a in everything if is_run(a)]
+    others = [a for a in everything if not is_run(a)]
     in_month = [a for a in acts if first <= _d(a["start_time"]) <= last]
     km = lambda a: (a.get("distance_m") or 0) / 1000  # noqa: E731
 
@@ -49,6 +52,7 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
         start = last_monday - timedelta(weeks=i)
         end = start + timedelta(days=6)
         wk = [a for a in acts if start <= _d(a["start_time"]) <= end]
+        wk_other = [a for a in others if start <= _d(a["start_time"]) <= end]
         weeks.append({
             "week_start": start.isoformat(),
             "km": _r(sum(km(a) for a in wk)),
@@ -56,11 +60,13 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
             "long_run_km": _r(max((km(a) for a in wk), default=0)),
             "trimp": _r(sum(a.get("trimp") or 0 for a in wk), 0),
             "elevation_m": _r(sum(a.get("elevation_gain_m") or 0 for a in wk), 0),
+            "other_sports_hours": _r(sum(a.get("duration_s") or 0 for a in wk_other) / 3600),
+            "other_sports_trimp": _r(sum(a.get("trimp") or 0 for a in wk_other), 0),
         })
 
     # Forma e fatica a fine mese
     daily: dict[date, float] = {}
-    for a in acts:
+    for a in everything:
         if a.get("trimp"):
             daily[_d(a["start_time"])] = daily.get(_d(a["start_time"]), 0) + a["trimp"]
     ctl = atl = None
@@ -119,6 +125,16 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
         "result": an.fmt_dur(r["result_time_s"]) if r.get("result_time_s") else None,
     } for r in races if last - timedelta(days=120) <= _d(r["race_date"]) <= last]
 
+    other_month: dict[str, dict] = {}
+    for a in others:
+        if first <= _d(a["start_time"]) <= last:
+            o = other_month.setdefault(a.get("sport") or "other", {"sessions": 0, "hours": 0.0, "trimp": 0.0})
+            o["sessions"] += 1
+            o["hours"] += (a.get("duration_s") or 0) / 3600
+            o["trimp"] += a.get("trimp") or 0
+    for o in other_month.values():
+        o["hours"], o["trimp"] = _r(o["hours"]), _r(o["trimp"], 0)
+
     vo2 = [a["vo2max"] for a in acts if a.get("vo2max")]
     s = settings or {}
     return {
@@ -144,6 +160,7 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
             "easy_avg_hr": _r(sum(a["avg_hr"] for a in easy if a.get("avg_hr")) / max(1, sum(1 for a in easy if a.get("avg_hr"))), 0) if easy else None,
             "effectiveness_avg": _r(sum(scores) / len(scores), 0) if scores else None,
         },
+        "other_sports_month": other_month,
         "load_at_month_end": {"fitness_ctl": _r(ctl), "fatigue_atl": _r(atl),
                               "form_tsb": _r(ctl - atl) if ctl is not None else None},
         "weekly_history": weeks,
@@ -179,7 +196,7 @@ def main():
     first, _ = _month_bounds(args.month)
     since = (first - timedelta(weeks=WEEKS_HISTORY + 26)).isoformat()
     acts = db.select("activities", {
-        "select": "start_time,distance_m,duration_s,elevation_gain_m,avg_hr,avg_pace_s_per_km,vo2max,"
+        "select": "start_time,sport,distance_m,duration_s,elevation_gain_m,avg_hr,avg_pace_s_per_km,vo2max,"
                   "workout_type,trimp,hr_zone_s,decoupling_pct,effectiveness_score",
         "start_time": f"gte.{since}", "order": "start_time.asc"})
     races = db.select("races", {"order": "race_date.asc"})

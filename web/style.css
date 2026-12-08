@@ -9,6 +9,9 @@
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
+  --series-4: #8e6bd8;
+  --series-5: #c9970c;
+  --series-6: #9a9a96;
   --seq-1: #cce3fd; --seq-2: #84b9f3; --seq-3: #338ced; --seq-4: #1b64be; --seq-5: #0e3d7e;
   --good: #008a17; --warning: #c77700; --critical: #d03b3b;
 }
@@ -24,6 +27,9 @@
     --series-1: #338ced;
     --series-2: #e76624;
     --series-3: #00a888;
+    --series-4: #a184e6;
+    --series-5: #e0b43a;
+    --series-6: #77777a;
     --seq-1: #0e3d7e; --seq-2: #1757ac; --seq-3: #257de0; --seq-4: #6aabf1; --seq-5: #b6d5f8;
     --good: #0aac23; --warning: #e0a030; --critical: #eb6263;
   }
@@ -85,3 +91,6 @@ canvas { max-height: 280px; }
 .sport-pick select { width: auto; min-width: 150px; }
 .week-row .note { grid-column: 2; }
 @media (max-width: 600px) { .week-row { grid-template-columns: 1fr; } .week-row .note { grid-column: 1; } }
+
+.list-filter { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.list-filter select { width: auto; }

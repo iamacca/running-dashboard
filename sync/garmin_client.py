@@ -83,8 +83,12 @@ def _type_key(summary: dict) -> str:
     return str(t or "").lower()
 
 
+def is_run_sport(sport: str | None) -> bool:
+    return "run" in (sport or "").lower()
+
+
 def is_running(summary: dict) -> bool:
-    return "run" in _type_key(summary)
+    return is_run_sport(_type_key(summary))
 
 
 def _start_time(summary: dict) -> str:
@@ -100,7 +104,7 @@ def normalize(summary: dict) -> dict:
     """Converte un riepilogo Garmin nel formato della tabella `activities`."""
     distance = _first(summary, "distance", "distanceInMeters")
     duration = _first(summary, "movingDuration", "duration", "durationInSeconds")
-    pace = duration / (distance / 1000) if distance and duration else None
+    pace = duration / (distance / 1000) if distance and duration and "run" in _type_key(summary) else None
     return {
         "id": str(_first(summary, "activityId", "summaryId")),
         "start_time": _start_time(summary),

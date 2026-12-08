@@ -38,8 +38,10 @@
       <section id="tab-overview" class="tab">
         <div class="tiles" id="tiles"></div>
         <div class="grid">
-          <div class="card"><h2>Km a settimana</h2><p class="muted">Ultime 16 settimane</p><canvas id="ch-weekly"></canvas></div>
-          <div class="card"><h2>Forma e fatica</h2><p class="muted">Fitness (42 giorni) e fatica (7 giorni) dal carico TRIMP</p><canvas id="ch-load"></canvas></div>
+          <div class="card"><h2>Km di corsa a settimana</h2><p class="muted">Ultime 16 settimane</p><canvas id="ch-weekly"></canvas></div>
+          <div class="card"><h2>Tutti gli allenamenti</h2><p class="muted">Ore a settimana per sport, ultime 16 settimane</p><canvas id="ch-sports"></canvas></div>
+          <div class="card"><h2>Corsa al mese</h2><p class="muted">Km e ore di corsa, ultimi 12 mesi</p><canvas id="ch-monthly"></canvas></div>
+          <div class="card"><h2>Forma e fatica</h2><p class="muted">Fitness (42 giorni) e fatica (7 giorni) dal carico TRIMP di tutti gli allenamenti</p><canvas id="ch-load"></canvas></div>
           <div class="card"><h2>Passo delle corse facili</h2><p class="muted">Media settimanale; più in basso è più veloce</p><canvas id="ch-pace"></canvas></div>
           <div class="card"><h2>Tempo nelle zone di FC</h2><p class="muted">Ultime 4 settimane</p><canvas id="ch-zones"></canvas></div>
         </div>
@@ -47,6 +49,8 @@
       </section>
 
       <section id="tab-workouts" class="tab hidden">
+        <div class="list-filter"><label for="workout-filter">Mostra</label>
+          <select id="workout-filter"><option value="all">Tutti gli allenamenti</option><option value="run">Solo corsa</option><option value="other">Solo altri sport</option></select></div>
         <div id="workout-list"></div>
       </section>
 
