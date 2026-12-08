@@ -8,6 +8,7 @@ Dati © OpenStreetMap contributors, licenza ODbL.
 """
 import json
 import math
+import os
 import sys
 from datetime import datetime, timezone
 
@@ -97,6 +98,7 @@ def main():
         raise SystemExit(f"Solo {len(lines)} piste trovate: non aggiorno il file")
     out = {"updated": datetime.now(timezone.utc).date().isoformat(), "bbox": BBOX,
            "attribution": "© OpenStreetMap contributors (ODbL)", "lines": lines}
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(out, f, separators=(",", ":"))
     print(f"Piste salvate: {len(lines)}")
