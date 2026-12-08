@@ -31,6 +31,7 @@ const fmtDur = (s) => { if (!s) return "–"; const h = Math.floor(s / 3600), m 
 const parseDur = (t) => { if (!t) return null; const p = t.split(":").map(Number); if (p.some(isNaN)) return null; return p.reduce((a, v) => a * 60 + v, 0); };
 const fmtDate = (d, opts = { day: "numeric", month: "short", year: "numeric" }) => new Date(d).toLocaleDateString("it-IT", opts);
 const fmtHours = (sec) => { const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? `${h}h${String(m).padStart(2, "0")}` : `${m} min`; };
+const isoWeek = (d) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(x.getUTCFullYear(), 0, 1)); return Math.ceil(((x - y0) / 864e5 + 1) / 7); };
 const isoDay = (d) => new Date(d).toISOString().slice(0, 10);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const weekStart = (d) => { const x = new Date(d); const wd = (x.getDay() + 6) % 7; x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - wd); return x; };
@@ -129,7 +130,7 @@ function renderOverview() {
   const hours = (list, from) => list.filter((a) => new Date(a.start_time) >= from).reduce((s, a) => s + (a.duration_s || 0), 0);
   const others = all.filter((a) => !isRun(a));
   $("#tiles").innerHTML = [
-    ["Km", `${sumKm(wk).toFixed(1)} / ${sumKm(monthStart).toFixed(1)}`, `settimana / ${now.toLocaleDateString("it-IT", { month: "long" })}`],
+    ["Km", `${sumKm(wk).toFixed(1)} / ${sumKm(monthStart).toFixed(1)}`, `settimana ${isoWeek(now)} / ${now.toLocaleDateString("it-IT", { month: "long" })}`],
     ["Ore di corsa nel mese", fmtHours(hours(acts, monthStart)), `+ ${fmtHours(hours(others, monthStart))} altri sport`],
     ["Fitness", last.ctl.toFixed(0), "carico medio 42 giorni"],
     ["Forma", `${last.tsb >= 0 ? "+" : ""}${last.tsb.toFixed(0)}`, tsbLabel],
