@@ -229,3 +229,18 @@ canvas { max-height: 280px; }
   nav button { padding: 8px 10px; font-size: 13px; }
   header h1 { font-size: 22px; }
 }
+
+/* Legenda di zone e score negli Allenamenti */
+.legend-card { display: grid; gap: 10px; }
+.score-legend-title { font: 600 11px var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--text-secondary); }
+.legend-card .zonelegend + .score-legend { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px; }
+.score-legend .muted { margin: 4px 0 10px; }
+.score-bands { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.score-band { display: flex; gap: 10px; align-items: flex-start; background: var(--surface-2); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
+.score-band .range { flex: none; font-family: var(--display); font-weight: 800; font-size: 20px; line-height: 1.1; min-width: 64px; color: var(--c); }
+.score-band strong { display: block; color: var(--c); }
+.score-band .d { color: var(--text-secondary); font-size: 12px; }
+.score-band.good { --c: var(--good); } .score-band.ok { --c: var(--warning); } .score-band.bad { --c: var(--critical); }
+.score-band:first-child .range, .score-band:first-child strong { color: var(--c); }
+@media (max-width: 900px) { .score-bands { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .score-bands { grid-template-columns: 1fr; } }
