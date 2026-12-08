@@ -269,6 +269,10 @@ function scoreRing(s) {
   return `<div class="score ${cls}" style="--p:${s}" title="Efficacia ${s}/100" aria-label="Efficacia ${s} su 100"><b>${s}</b></div>`;
 }
 const zoneLegend = () => `<div class="zonelegend">${ZONES.map((n, i) => `<span><i style="background:${zoneColor(i)}"></i>${n}</span>`).join("")}</div>`;
+// Fasce dello score di efficacia: le stesse di sync/analysis.py (verdetto nel testo dell'analisi)
+const SCORE_BANDS = [["good", "85–100", "Molto efficace", "ha centrato in pieno lo scopo della seduta"], ["good", "70–84", "Efficace", "fatta bene, con qualche dettaglio da migliorare"], ["ok", "50–69", "Poco efficace", "lo stimolo c'è stato ma fuori bersaglio (zone, passo o fatica)"], ["bad", "0–49", "Da rivedere", "non ha prodotto l'effetto voluto: troppo forte, troppo piano o in un momento di troppa fatica"]];
+const scoreLegend = () => `<div class="score-legend"><div class="score-legend-title">Score di efficacia</div><p class="muted">Quanto ogni allenamento ha centrato il suo scopo: zone di FC rispetto al tipo di seduta, tenuta cardiaca, confronto con il piano e fatica accumulata.</p>
+  <div class="score-bands">${SCORE_BANDS.map(([c, r, n, d]) => `<div class="score-band ${c}"><span class="range">${r}</span><span><strong>${n}</strong><span class="d">${d}</span></span></div>`).join("")}</div></div>`;
 
 function renderWorkouts() {
   if (!state.activities.length) { $("#workout-list").innerHTML = `<div class="card"><p class="muted">Nessun allenamento ancora. Arriveranno con la prima sincronizzazione da Garmin.</p></div>`; return; }
@@ -277,7 +281,7 @@ function renderWorkouts() {
   const when = (a) => fmtDate(a.start_time, { weekday: "long", day: "numeric", month: "long" });
   const kpi = (v, l, hero) => `<div class="kpi"><div class="v ${hero ? "hero-v" : ""}">${v}</div><div class="l">${l}</div></div>`;
   const head = (a, title, tags) => `<div class="head"><div><div class="when">${when(a)}</div><h2>${esc(title)}</h2><div style="margin-top:6px">${tags}</div></div>${scoreRing(a.effectiveness_score)}</div>`;
-  $("#workout-list").innerHTML = (filter !== "other" ? `<div class="card">${zoneLegend()}</div>` : "") + list.map((a) => isRun(a) ? `
+  $("#workout-list").innerHTML = `<div class="card legend-card">${filter !== "other" ? `<div class="score-legend-title">Zone di frequenza cardiaca</div>${zoneLegend()}` : ""}${scoreLegend()}</div>` + list.map((a) => isRun(a) ? `
     <div class="card workout">
       ${head(a, a.name || "Corsa", `<span class="tag">${sportLabel(a)}</span> <span class="tag">${TYPE_LABELS[a.workout_type] || "–"}</span>`)}
       <div class="kpis">
