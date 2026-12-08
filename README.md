@@ -41,6 +41,8 @@ Garmin Personal API ──(GitHub Action ogni notte)──> analisi ──> Supa
    - Variables: `SUPABASE_URL`
 4. **Pages**: rendi il repo pubblico, poi Settings -> Pages -> Source: GitHub Actions.
 5. **Storico**: Actions -> Sync Garmin -> Run workflow con `days = 365`.
+   Vengono importati tutti gli sport: le corse hanno zone e paragrafo di efficacia,
+   gli altri (CrossFit, nuoto...) contano nel carico e nei grafici.
 
 ## Aggiornare il database
 

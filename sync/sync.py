@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import analysis as an
 from fit_parser import parse_fit
-from garmin_client import GarminPersonalAPI, is_running, normalize
+from garmin_client import GarminPersonalAPI, is_run_sport, is_running, normalize
 from supabase_client import Supabase
 
 
@@ -38,8 +38,19 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garm
 
     counts: dict[str, int] = {}
     for a in sorted(acts, key=lambda x: x["start_time"]):
-        fit = fits.get(a["id"], {"records": [], "laps": a.get("laps") or []})
         day = date.fromisoformat(str(a["start_time"])[:10])
+        if not is_run_sport(a.get("sport")):
+            # Altri sport (CrossFit, nuoto...): solo carico, niente zone né paragrafo di efficacia.
+            t = an.trimp(a.get("duration_s"), a.get("avg_hr"), s)
+            a.update({"trimp": t, "avg_pace_s_per_km": None, "workout_type": None, "hr_zone_s": None,
+                      "decoupling_pct": None, "effectiveness_score": None, "effectiveness_text": None,
+                      "planned_workout_id": None})
+            if t:
+                daily[day] = daily.get(day, 0) + t
+            db.upsert("activities", a, on_conflict="id")
+            counts["altri sport"] = counts.get("altri sport", 0) + 1
+            continue
+        fit = fits.get(a["id"], {"records": [], "laps": a.get("laps") or []})
         zones = an.zone_seconds(fit["records"], bounds, a.get("avg_hr"), a.get("duration_s"))
         p = planned_by_day.get(day.isoformat())
         wtype = an.classify(a, zones, fit["laps"], race_dates, p)
@@ -95,10 +106,10 @@ def main():
     today = datetime.now(timezone.utc).date()
     acts, fits = [], {}
     for summary in g.activities(today - timedelta(days=args.days), today):
-        if not is_running(summary):
-            continue
         a = normalize(summary)
         acts.append(a)
+        if not is_running(summary):
+            continue  # il FIT serve solo per l'analisi delle corse
         raw_fit = g.fit_file(a["id"])
         if raw_fit:
             try:
@@ -107,7 +118,7 @@ def main():
                 print(f"  FIT illeggibile: {type(e).__name__}")
     # dedup
     acts = list({a["id"]: a for a in acts}.values())
-    print(f"{len(acts)} corse trovate")
+    print(f"{len(acts)} attività trovate, di cui {sum(is_run_sport(a.get('sport')) for a in acts)} corse")
     analyse_and_save(db, acts, fits, g.hr_settings())
 
 
