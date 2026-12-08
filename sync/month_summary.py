@@ -38,6 +38,8 @@ def _r(x, n=1):
 def build_summary(month: str, activities: list[dict], races: list[dict], settings: dict | None,
                   plans: list[dict], planned: list[dict]) -> dict:
     first, last = _month_bounds(month)
+    # Mese in corso (revisione settimanale): i conti si fermano a oggi.
+    as_of = min(last, datetime.now(timezone.utc).date())
     everything = sorted(activities, key=lambda a: a["start_time"])
     is_run = lambda a: "run" in (a.get("sport") or "running").lower()  # noqa: E731
     acts = [a for a in everything if is_run(a)]
@@ -46,7 +48,7 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
     km = lambda a: (a.get("distance_m") or 0) / 1000  # noqa: E731
 
     # Volume settimanale (lunedì-domenica) delle ultime settimane fino a fine mese
-    last_monday = last - timedelta(days=last.weekday())
+    last_monday = as_of - timedelta(days=as_of.weekday())
     weeks = []
     for i in range(WEEKS_HISTORY - 1, -1, -1):
         start = last_monday - timedelta(weeks=i)
@@ -62,6 +64,8 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
             "elevation_m": _r(sum(a.get("elevation_gain_m") or 0 for a in wk), 0),
             "other_sports_hours": _r(sum(a.get("duration_s") or 0 for a in wk_other) / 3600),
             "other_sports_trimp": _r(sum(a.get("trimp") or 0 for a in wk_other), 0),
+            "total_trimp": _r(sum(a.get("trimp") or 0 for a in wk + wk_other), 0),
+            "run_hours": _r(sum(a.get("duration_s") or 0 for a in wk) / 3600),
         })
 
     # Forma e fatica a fine mese
@@ -70,9 +74,9 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
         if a.get("trimp"):
             daily[_d(a["start_time"])] = daily.get(_d(a["start_time"]), 0) + a["trimp"]
     ctl = atl = None
-    if daily:
-        series = an.load_series(daily, min(daily), last)
-        ctl, atl = series[last]
+    if daily and min(daily) <= as_of:
+        series = an.load_series(daily, min(daily), as_of)
+        ctl, atl = series[as_of]
 
     by_type: dict[str, dict] = {}
     zones = [0.0] * 5
@@ -97,13 +101,15 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
         items = [w for w in planned if w.get("plan_id") == plan["id"]]
         runs_planned = [w for w in items if w.get("workout_type") not in ("rest",)]
         done = [w for w in runs_planned if w.get("completed_activity_id")]
+        due = [w for w in runs_planned if _d(w["day"]) < as_of]
         plan_part = {
             "summary": plan.get("summary"),
             "sessions_planned": len(runs_planned),
+            "sessions_due": len(due),
             "sessions_completed": len(done),
             "km_planned": _r(sum(w.get("target_distance_km") or 0 for w in runs_planned)),
             "missed": [{"day": w["day"], "type": w["workout_type"], "title": w.get("title")}
-                       for w in runs_planned if not w.get("completed_activity_id") and _d(w["day"]) <= last],
+                       for w in runs_planned if not w.get("completed_activity_id") and _d(w["day"]) < as_of],
         }
 
     horizon = last + timedelta(days=200)
@@ -139,6 +145,7 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
     s = settings or {}
     return {
         "month": month,
+        "as_of": as_of.isoformat(),
         "source": "garmin",
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "athlete": {
