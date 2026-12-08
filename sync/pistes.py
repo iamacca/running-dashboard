@@ -16,7 +16,15 @@ import requests
 # Alpi occidentali: Piemonte, Valle d'Aosta e lato francese vicino (Via Lattea, Monginevro)
 BBOX = (44.0, 6.3, 46.1, 8.3)  # sud, ovest, nord, est
 TYPES = "downhill|nordic|sled"
-ENDPOINTS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
+ENDPOINTS = [  # server Overpass pubblici, in ordine; si passa al successivo se uno rifiuta
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+]
+# Overpass rifiuta (406) le richieste che non si identificano
+HEADERS = {"User-Agent": "running-dashboard-pistes/1.0 (personal training app; one query per month)",
+           "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}
 OUT = "web/data/piste.json"
 TOLERANCE_M = 12  # semplificazione: scarto massimo dalla linea originale
 
@@ -26,14 +34,19 @@ def query() -> dict:
     q = f'[out:json][timeout:240];way["piste:type"~"^({TYPES})$"]({s},{w},{n},{e});out geom;'
     last = None
     for url in ENDPOINTS:
+        host = url.split("/")[2]
         try:
-            r = requests.post(url, data={"data": q}, timeout=300,
-                              headers={"User-Agent": "running-dashboard-pistes/1.0 (personal, monthly)"})
-            r.raise_for_status()
-            return r.json()
-        except requests.RequestException as ex:  # prova il server successivo
-            last = ex
-            print(f"Overpass non disponibile su un server: {type(ex).__name__}", file=sys.stderr)
+            r = requests.post(url, data={"data": q}, timeout=300, headers=HEADERS)
+            if r.status_code != 200 or "json" not in r.headers.get("content-type", ""):
+                last = f"{host}: HTTP {r.status_code} {r.headers.get('content-type', '')}"
+                print(f"Overpass rifiuta: {last} {r.text[:160]!r}", file=sys.stderr)
+                continue
+            data = r.json()
+            print(f"Dati da {host}: {len(data.get('elements', []))} elementi")
+            return data
+        except (requests.RequestException, ValueError) as ex:  # prova il server successivo
+            last = f"{host}: {type(ex).__name__}"
+            print(f"Overpass non disponibile: {last}", file=sys.stderr)
     raise SystemExit(f"Overpass non raggiungibile: {last}")
 
 
