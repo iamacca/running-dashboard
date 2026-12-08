@@ -129,8 +129,7 @@ function renderOverview() {
   const hours = (list, from) => list.filter((a) => new Date(a.start_time) >= from).reduce((s, a) => s + (a.duration_s || 0), 0);
   const others = all.filter((a) => !isRun(a));
   $("#tiles").innerHTML = [
-    ["Questa settimana", `${sumKm(wk).toFixed(1)} km`, (() => { const r = acts.filter((a) => new Date(a.start_time) >= wk).length, t = all.filter((a) => new Date(a.start_time) >= wk).length; return `${r} ${r === 1 ? "corsa" : "corse"} · ${t} ${t === 1 ? "allenamento" : "allenamenti"}`; })()],
-    ["Questo mese", `${sumKm(monthStart).toFixed(1)} km`, now.toLocaleDateString("it-IT", { month: "long" })],
+    ["Km", `${sumKm(wk).toFixed(1)} / ${sumKm(monthStart).toFixed(1)}`, `settimana / ${now.toLocaleDateString("it-IT", { month: "long" })}`],
     ["Ore di corsa nel mese", fmtHours(hours(acts, monthStart)), `+ ${fmtHours(hours(others, monthStart))} altri sport`],
     ["Fitness", last.ctl.toFixed(0), "carico medio 42 giorni"],
     ["Forma", `${last.tsb >= 0 ? "+" : ""}${last.tsb.toFixed(0)}`, tsbLabel],
