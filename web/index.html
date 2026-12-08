@@ -124,6 +124,7 @@
             <label>Partenza<span class="loc"><input id="route-start" placeholder="Città o indirizzo" autocomplete="street-address"><button type="button" class="icon-btn" id="route-here" aria-label="Usa la mia posizione" title="Usa la mia posizione"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></span></label>
             <div class="seg-field"><span class="seg-label">Fondo</span><span class="seg" id="route-terrain"><button type="button" data-v="road">Strada</button><button type="button" data-v="trail" class="on">Sentiero</button></span></div>
             <button type="submit" class="btn go" id="route-go">Trova percorso</button>
+            <label class="check hidden" id="route-pistes-field"><input type="checkbox" id="route-avoid-pistes" checked> Evita le piste da sci (chiuse a piedi in inverno)</label>
             <div class="route-custom hidden" id="route-custom"><label>Km<input id="route-km" type="number" min="3" max="90" step="0.5" inputmode="decimal"></label><label>D+ (m)<input id="route-up" type="number" min="0" max="5000" step="10" inputmode="numeric"></label></div>
           </form>
           <div class="route-target" id="route-target"></div>
@@ -133,7 +134,8 @@
           <div id="route-warn"></div>
           <div class="route-layout">
             <div>
-              <div class="route-map-wrap"><div id="route-map" class="route-map"></div><span class="seg map-seg" id="route-base"><button type="button" data-v="dark" class="on">Scura</button><button type="button" data-v="topo">Topo</button></span></div>
+              <div class="route-map-wrap"><div id="route-map" class="route-map"></div></div>
+              <p class="muted map-legend hidden" id="route-legend"><span class="lg-route"></span> Percorso <span class="lg-piste"></span> Piste da sci da evitare</p>
               <div class="route-kpis" id="route-kpis"></div>
               <div class="route-profile" id="route-profile"></div>
               <p class="muted" id="route-profile-label"></p>
@@ -144,6 +146,7 @@
               <h3 class="sub-title">3 proposte</h3>
               <div id="route-alts"></div>
               <p class="muted">Ordinati per somiglianza a distanza e dislivello del piano. Dati OpenStreetMap: verifica sempre sentieri e condizioni.</p>
+              <p class="muted" id="route-piste-note"></p>
             </div>
           </div>
         </div>

@@ -1,0 +1,41 @@
+name: Piste da sci per i percorsi
+
+# Una volta al mese scarica da OpenStreetMap le piste delle Alpi occidentali
+# (web/data/piste.json): la sezione Percorsi le evita in inverno.
+on:
+  schedule:
+    - cron: "30 3 1 * *"   # il 1° di ogni mese
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: pistes
+  cancel-in-progress: false
+
+jobs:
+  pistes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python sync/pistes.py
+      - name: Salva il file se è cambiato
+        run: |
+          git add web/data/piste.json
+          if git diff --cached --quiet; then echo "Nessuna novità"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Piste da sci aggiornate da OpenStreetMap"
+          git push
+      - name: Ripubblica la dashboard
+        if: success()
+        run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

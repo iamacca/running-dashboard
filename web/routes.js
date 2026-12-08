@@ -1,14 +1,11 @@
 // Percorsi consigliati: anelli con distanza e dislivello del lungo del piano.
 // Routing e geocoding: openrouteservice (gratuito, dati OpenStreetMap) con la chiave di Andrea,
 // salvata nella tabella route_keys (leggibile solo dal proprietario), mai nel codice.
-// Mappa: Leaflet + tasselli CARTO (scura) e OpenTopoMap (curve di livello).
+// Mappa: Leaflet + tasselli OpenTopoMap (curve di livello).
 
 const ORS = "https://api.heigit.org";
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
-const TILES = {
-  dark: ["https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a>', 19],
-  topo: ["https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', 17],
-};
+const TOPO = ["https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', 17];
 const TRAIL_WAYTYPES = new Set([4, 5, 7, 8]); // path, track, footway, steps
 const CANDIDATES = 6;
 
@@ -18,7 +15,7 @@ const fmtKm = (m) => (m / 1000).toLocaleString("it-IT", { maximumFractionDigits:
 const fmtInt = (n) => Math.round(n).toLocaleString("it-IT");
 
 let ctx; // { sb, state }
-const rs = { key: null, keyLoaded: false, start: null, startLabel: "", results: [], sel: 0, round: 0, map: null, layers: {}, line: null, marker: null, base: "dark" };
+const rs = { key: null, keyLoaded: false, start: null, startLabel: "", results: [], sel: 0, round: 0, map: null, line: null, casing: null, marker: null };
 
 export function initRoutes(sb, state) {
   ctx = { sb, state };
@@ -32,7 +29,6 @@ export function initRoutes(sb, state) {
   $("#route-gpx").addEventListener("click", downloadGpx);
   $("#route-key-form").addEventListener("submit", saveKey);
   $("#route-key-change").addEventListener("click", () => showKeyForm(true));
-  document.querySelectorAll("#route-base button").forEach((b) => b.addEventListener("click", () => setBase(b.dataset.v)));
   document.querySelector('nav button[data-tab="routes"]').addEventListener("click", onOpen);
 }
 
@@ -111,6 +107,7 @@ function updateTarget() {
   const text = `${t.workout?.title || ""} ${t.workout?.description || ""}`.toLowerCase();
   const trail = /montagna|trail|sentier|collin/.test(text) || (t.km && t.up / t.km >= 15) || race?.trail;
   setTerrain(trail ? "trail" : "road");
+  $("#route-pistes-field").classList.toggle("hidden", !isWinter(t));
   $("#route-target").innerHTML = t.km ? `<div><div class="label">Obiettivo</div><div class="v">${fmtInt(t.km)}<small>km</small></div></div>${t.up ? `<div><div class="label">&nbsp;</div><div class="v">${fmtInt(t.up)}<small>m D+</small></div></div>` : ""}
     <p class="muted">Fondo proposto: <strong>${trail ? "sentiero" : "strada"}</strong>${race ? `, in base al piano e alla gara obiettivo (${esc(race.name)})` : " in base al piano"}. Puoi cambiarlo.</p>` : `<p class="muted">Questo lungo non ha una distanza nel piano: scegli "Altro" e scrivi km e D+.</p>`;
 }
@@ -140,15 +137,15 @@ function msg(t, warn = false) { const m = $("#route-msg"); m.textContent = t; m.
 
 async function onSearch(e) { e.preventDefault(); rs.round = 0; await search(false); }
 
-async function roundTrip(lengthM, seed, points) {
+async function roundTrip(lengthM, seed, points, avoid = null) {
   const r = await fetch(`${ORS}/openrouteservice/v2/directions/${terrain === "trail" ? "foot-hiking" : "foot-walking"}/geojson`, {
     method: "POST",
     headers: { authorization: rs.key, "content-type": "application/json" },
-    body: JSON.stringify({ coordinates: [rs.start], elevation: true, instructions: false, extra_info: ["waytype"], options: { round_trip: { length: Math.round(lengthM), points, seed } } }),
+    body: JSON.stringify({ coordinates: [rs.start], elevation: true, instructions: false, extra_info: ["waytype"], options: { round_trip: { length: Math.round(lengthM), points, seed }, ...(avoid ? { avoid_polygons: avoid } : {}) } }),
   });
   if (r.status === 429) throw new Error("limite giornaliero di openrouteservice raggiunto: riprova più tardi");
   if (r.status === 401 || r.status === 403) throw new Error("chiave openrouteservice non valida");
-  if (!r.ok) return null; // un seme può fallire (es. zona senza strade): si ignora
+  if (!r.ok) { if (avoid) rs.avoidFailed = true; return null; } // un seme può fallire (es. zona senza strade): si ignora
   const f = (await r.json()).features?.[0];
   if (!f) return null;
   const coords = f.geometry.coordinates;
@@ -162,7 +159,71 @@ async function roundTrip(lengthM, seed, points) {
 function score(c, t) {
   const dErr = Math.abs(c.dist / 1000 - t.km) / t.km;
   const uErr = t.up ? Math.abs(c.up - t.up) / Math.max(t.up, 100) : c.up / Math.max(t.km * 30, 100) * 0.3;
-  return dErr + 0.8 * uErr;
+  return dErr + 0.8 * uErr + (c.pisteM ? 2 * c.pisteM / 1000 / t.km + 0.3 : 0);
+}
+
+// ---------- piste da sci (inverno) ----------
+// Dati OSM delle Alpi occidentali in data/piste.json, aggiornati ogni mese da una Action.
+const WINTER_MONTHS = [11, 0, 1, 2, 3]; // dicembre-aprile
+const PISTE_NEAR_M = 25;   // un punto del giro a meno di 25 m da una pista è "sulla pista"
+const PISTE_MIN_RUN_M = 120; // gli attraversamenti brevi (strade, ponti) non contano
+const isWinter = (t) => WINTER_MONTHS.includes(new Date((t.workout?.day || todayIso()) + "T12:00").getMonth());
+let pisteData = null;
+async function loadPistes() {
+  if (pisteData) return pisteData;
+  try {
+    const r = await fetch("data/piste.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error(r.status);
+    pisteData = await r.json();
+  } catch { pisteData = { lines: [], missing: true }; }
+  return pisteData;
+}
+const KX = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
+function segDist(p, a, b, kx) {
+  const px = p[0] * kx, py = p[1] * 110540, ax = a[0] * kx, ay = a[1] * 110540, dx = b[0] * kx - ax, dy = b[1] * 110540 - ay;
+  const l = dx * dx + dy * dy; const tt = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
+  return Math.hypot(px - ax - tt * dx, py - ay - tt * dy);
+}
+// segmenti di pista entro raggio (m) dalla partenza, con un indice a griglia per cercarli in fretta
+function nearbyPistes(start, radiusM) {
+  const kx = KX(start[1]); const segs = [];
+  for (const l of pisteData.lines) {
+    const c = l.c;
+    for (let i = 1; i < c.length; i++) {
+      const a = c[i - 1], b = c[i];
+      if (Math.hypot((a[0] - start[0]) * kx, (a[1] - start[1]) * 110540) < radiusM) segs.push([a, b]);
+    }
+  }
+  const G = 0.004, grid = new Map(); const key = (x, y) => `${Math.floor(x / G)}:${Math.floor(y / G)}`;
+  for (const sg of segs) {
+    const [a, b] = sg;
+    for (let x = Math.min(a[0], b[0]) - G; x <= Math.max(a[0], b[0]) + G; x += G)
+      for (let y = Math.min(a[1], b[1]) - G; y <= Math.max(a[1], b[1]) + G; y += G) {
+        const k = key(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(sg);
+      }
+  }
+  return { segs, kx, near: (p) => (grid.get(key(p[0], p[1])) || []).some(([a, b]) => segDist(p, a, b, kx) < PISTE_NEAR_M) };
+}
+// metri del giro che corrono lungo le piste (tratti continui oltre PISTE_MIN_RUN_M)
+function metersOnPistes(coords, idx) {
+  let total = 0, run = 0;
+  for (let i = 1; i < coords.length; i++) {
+    const a = coords[i - 1], b = coords[i]; const d = haversine(a, b);
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (idx.near(a) && idx.near(b) && idx.near(mid)) run += d; else { if (run >= PISTE_MIN_RUN_M) total += run; run = 0; }
+  }
+  return total + (run >= PISTE_MIN_RUN_M ? run : 0);
+}
+// corridoi di 20 m intorno ai tratti di pista da evitare (MultiPolygon GeoJSON)
+function pisteCorridors(idx) {
+  const kx = idx.kx, w = 20, polys = [];
+  for (const [a, b] of idx.segs.slice(0, 1500)) {
+    const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * 110540, l = Math.hypot(dx, dy) || 1;
+    const ox = -dy / l * w / kx, oy = dx / l * w / 110540;
+    const r = (n) => Math.round(n * 1e5) / 1e5;
+    polys.push([[[r(a[0] + ox), r(a[1] + oy)], [r(b[0] + ox), r(b[1] + oy)], [r(b[0] - ox), r(b[1] - oy)], [r(a[0] - ox), r(a[1] - oy)], [r(a[0] + ox), r(a[1] + oy)]]]);
+  }
+  return polys.length ? { type: "MultiPolygon", coordinates: polys } : null;
 }
 
 async function search(more) {
@@ -188,6 +249,26 @@ async function search(more) {
     if (cands.length) {
       const ratio = cands.reduce((s, c) => s + c.dist, 0) / cands.length / (t.km * 1000);
       if (Math.abs(ratio - 1) > 0.15) { factor = factor / ratio; cands = cands.concat((await run(factor)).filter(Boolean)); }
+    }
+    // inverno: misura quanto ogni giro corre sulle piste e, se serve, ricalcola evitandole
+    rs.pisteInfo = null; rs.avoidFailed = false; rs.pisteIdx = null;
+    if (isWinter(t) && $("#route-avoid-pistes").checked) {
+      await loadPistes();
+      if (pisteData.missing) rs.pisteInfo = { missing: true };
+      else {
+        const idx = nearbyPistes(rs.start, t.km * 1000 / 2 + 1500);
+        rs.pisteInfo = { count: idx.segs.length, updated: pisteData.updated }; rs.pisteIdx = idx;
+        if (idx.segs.length) {
+          cands.forEach((c) => { c.pisteM = metersOnPistes(c.coords, idx); });
+          if (!cands.some((c) => !c.pisteM)) {
+            msg("Alcuni giri passano sulle piste da sci: li ricalcolo evitandole…");
+            const avoid = pisteCorridors(idx);
+            const more2 = (await Promise.all(Array.from({ length: CANDIDATES }, (_, i) => roundTrip(t.km * 1000 * factor, base + 50 + i, 3 + (i % 3), avoid)))).filter(Boolean);
+            more2.forEach((c) => { c.pisteM = metersOnPistes(c.coords, idx); });
+            cands = cands.concat(more2);
+          }
+        }
+      }
     }
     if (!cands.length) throw new Error("nessun anello trovato da qui: prova un punto di partenza vicino a strade o sentieri");
     cands.forEach((c) => { c.score = score(c, t); });
@@ -216,7 +297,7 @@ function renderResults() {
   $("#route-alts").innerHTML = rs.results.map((c, i) => {
     const [cls, lbl] = matchLabel(c, t);
     return `<button type="button" class="alt" data-i="${i}"><span class="row"><span class="t">Anello ${"ABC"[i]}</span><span class="match ${cls}">${lbl}</span></span>
-      <span class="s">${fmtKm(c.dist)} km · ${fmtInt(c.up)} m D+${terrain === "trail" ? ` · ${c.trailPct}% sentiero` : ""}</span></button>`;
+      <span class="s">${fmtKm(c.dist)} km · ${fmtInt(c.up)} m D+${terrain === "trail" ? ` · ${c.trailPct}% sentiero` : ""}</span>${c.pisteM ? `<span class="s piste-bad">⛷ ${fmtKm(c.pisteM)} km su piste da sci</span>` : rs.pisteInfo?.count ? `<span class="s piste-ok">✓ Nessuna pista da sci</span>` : ""}</button>`;
   }).join("");
   const best = rs.results[0];
   const snowy = best.startEle > 1500 && [10, 11, 0, 1, 2, 3].includes(new Date((t.workout?.day || todayIso()) + "T12:00").getMonth());
@@ -224,7 +305,10 @@ function renderResults() {
   $("#route-warn").innerHTML = [
     snowy && `<div class="warnbox"><b>❄ Neve possibile.</b> Partenza a ${fmtInt(best.startEle)} m in inverno: sopra i 1.500 m molti sentieri possono essere innevati e la mappa non lo sa. Controlla le condizioni prima di partire.</div>`,
     far && `<div class="warnbox"><b>Dislivello lontano dal piano.</b> Da qui il giro più simile ha ${fmtInt(best.up)} m D+ invece di ${fmtInt(t.up)}. ${best.up < t.up ? "Prova a partire più vicino alle salite o a ripetere un tratto in salita." : "Prova a partire più in basso o scegli strada."}</div>`,
+    best.pisteM && `<div class="warnbox"><b>⛷ Piste da sci.</b> Da qui non trovo un anello che le eviti del tutto: il migliore ci passa per ${fmtKm(best.pisteM)} km, e d'inverno a piedi sono vietate e pericolose. Prova a partire più in basso nel fondovalle o scegli strada.</div>`,
+    rs.pisteInfo?.missing && `<div class="warnbox"><b>Piste da sci non controllate.</b> I dati delle piste non sono ancora disponibili: verifica tu che il giro non passi su piste aperte.</div>`,
   ].filter(Boolean).join("");
+  $("#route-piste-note").textContent = rs.pisteInfo?.count ? `Piste da sci controllate con i dati OpenStreetMap del ${new Date(rs.pisteInfo.updated).toLocaleDateString("it-IT")}. Le chiusure di sentieri senza piste non sono note alla mappa.` : "";
 }
 
 function paceFor(t) {
@@ -277,26 +361,20 @@ async function drawMap(c) {
   const L = window.L;
   if (!rs.map) {
     rs.map = L.map("route-map", { zoomControl: true, attributionControl: true });
-    for (const [k, [url, attribution, maxZoom]] of Object.entries(TILES)) rs.layers[k] = L.tileLayer(url, { attribution, maxZoom, subdomains: k === "topo" ? "abc" : "abcd" });
-    rs.layers[rs.base].addTo(rs.map);
+    const [url, attribution, maxZoom] = TOPO;
+    L.tileLayer(url, { attribution, maxZoom, subdomains: "abc" }).addTo(rs.map);
   }
-  rs.line?.remove(); rs.glow?.remove(); rs.marker?.remove();
+  rs.casing?.remove(); rs.line?.remove(); rs.marker?.remove(); rs.pisteLayer?.remove(); rs.pisteLayer = null;
+  if (rs.pisteIdx?.segs.length) rs.pisteLayer = L.polyline(rs.pisteIdx.segs.map(([a, b]) => [[a[1], a[0]], [b[1], b[0]]]), { color: "#1f5fd1", weight: 3, opacity: 0.8, dashArray: "6 5", interactive: false }).addTo(rs.map);
   const ll = c.coords.map((p) => [p[1], p[0]]);
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#d4ff3a";
-  rs.glow = L.polyline(ll, { color: accent, weight: 10, opacity: 0.2 }).addTo(rs.map);
-  rs.line = L.polyline(ll, { color: rs.base === "topo" ? "#ff3d7f" : accent, weight: 4.5 }).addTo(rs.map);
-  rs.marker = L.circleMarker(ll[0], { radius: 8, color: accent, weight: 3, fillColor: "#000", fillOpacity: 1 }).addTo(rs.map);
+  // bordo nero + linea lime: si legge bene sulla mappa chiara
+  rs.casing = L.polyline(ll, { color: "#000", weight: 8, opacity: 0.85 }).addTo(rs.map);
+  rs.line = L.polyline(ll, { color: accent, weight: 4.5 }).addTo(rs.map);
+  rs.marker = L.circleMarker(ll[0], { radius: 8, color: "#000", weight: 3, fillColor: accent, fillOpacity: 1 }).addTo(rs.map);
+  $("#route-legend").classList.toggle("hidden", !rs.pisteLayer || !rs.pisteIdx?.segs.length);
   rs.map.invalidateSize();
   rs.map.fitBounds(rs.line.getBounds(), { padding: [24, 24] });
-}
-
-function setBase(v) {
-  rs.base = v;
-  document.querySelectorAll("#route-base button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
-  if (!rs.map) return;
-  Object.values(rs.layers).forEach((l) => l.remove());
-  rs.layers[v].addTo(rs.map);
-  rs.line?.setStyle({ color: v === "topo" ? "#ff3d7f" : getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() });
 }
 
 // ---------- GPX ----------
