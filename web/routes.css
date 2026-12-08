@@ -26,10 +26,8 @@
 
 #tab-routes .route-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
 #tab-routes .route-map-wrap { position: relative; }
-#tab-routes .route-map { height: 420px; border-radius: 16px; overflow: hidden; background: #0d0f0c; z-index: 0; }
-#tab-routes .map-seg { position: absolute; right: 10px; top: 10px; z-index: 500; background: rgba(20,20,20,.9); }
-#tab-routes .map-seg button { padding: 5px 12px; font-size: 12px; }
-#tab-routes .leaflet-container { font-family: var(--body); background: #0d0f0c; }
+#tab-routes .route-map { height: 420px; border-radius: 16px; overflow: hidden; background: #e9e6da; z-index: 0; }
+#tab-routes .leaflet-container { font-family: var(--body); background: #e9e6da; }
 #tab-routes .leaflet-control-attribution { background: rgba(0,0,0,.6); color: #999; font-size: 10px; }
 #tab-routes .leaflet-control-attribution a { color: #ccc; }
 #tab-routes .leaflet-bar a { background: #1f1f1f; color: #fff; border-color: #333; }

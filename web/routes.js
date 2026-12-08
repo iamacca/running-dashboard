@@ -1,14 +1,11 @@
 // Percorsi consigliati: anelli con distanza e dislivello del lungo del piano.
 // Routing e geocoding: openrouteservice (gratuito, dati OpenStreetMap) con la chiave di Andrea,
 // salvata nella tabella route_keys (leggibile solo dal proprietario), mai nel codice.
-// Mappa: Leaflet + tasselli CARTO (scura) e OpenTopoMap (curve di livello).
+// Mappa: Leaflet + tasselli OpenTopoMap (curve di livello).
 
 const ORS = "https://api.heigit.org";
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
-const TILES = {
-  dark: ["https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a>', 19],
-  topo: ["https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', 17],
-};
+const TOPO = ["https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', 17];
 const TRAIL_WAYTYPES = new Set([4, 5, 7, 8]); // path, track, footway, steps
 const CANDIDATES = 6;
 
@@ -18,7 +15,7 @@ const fmtKm = (m) => (m / 1000).toLocaleString("it-IT", { maximumFractionDigits:
 const fmtInt = (n) => Math.round(n).toLocaleString("it-IT");
 
 let ctx; // { sb, state }
-const rs = { key: null, keyLoaded: false, start: null, startLabel: "", results: [], sel: 0, round: 0, map: null, layers: {}, line: null, marker: null, base: "dark" };
+const rs = { key: null, keyLoaded: false, start: null, startLabel: "", results: [], sel: 0, round: 0, map: null, line: null, casing: null, marker: null };
 
 export function initRoutes(sb, state) {
   ctx = { sb, state };
@@ -32,7 +29,6 @@ export function initRoutes(sb, state) {
   $("#route-gpx").addEventListener("click", downloadGpx);
   $("#route-key-form").addEventListener("submit", saveKey);
   $("#route-key-change").addEventListener("click", () => showKeyForm(true));
-  document.querySelectorAll("#route-base button").forEach((b) => b.addEventListener("click", () => setBase(b.dataset.v)));
   document.querySelector('nav button[data-tab="routes"]').addEventListener("click", onOpen);
 }
 
@@ -277,26 +273,18 @@ async function drawMap(c) {
   const L = window.L;
   if (!rs.map) {
     rs.map = L.map("route-map", { zoomControl: true, attributionControl: true });
-    for (const [k, [url, attribution, maxZoom]] of Object.entries(TILES)) rs.layers[k] = L.tileLayer(url, { attribution, maxZoom, subdomains: k === "topo" ? "abc" : "abcd" });
-    rs.layers[rs.base].addTo(rs.map);
+    const [url, attribution, maxZoom] = TOPO;
+    L.tileLayer(url, { attribution, maxZoom, subdomains: "abc" }).addTo(rs.map);
   }
-  rs.line?.remove(); rs.glow?.remove(); rs.marker?.remove();
+  rs.casing?.remove(); rs.line?.remove(); rs.marker?.remove();
   const ll = c.coords.map((p) => [p[1], p[0]]);
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#d4ff3a";
-  rs.glow = L.polyline(ll, { color: accent, weight: 10, opacity: 0.2 }).addTo(rs.map);
-  rs.line = L.polyline(ll, { color: rs.base === "topo" ? "#ff3d7f" : accent, weight: 4.5 }).addTo(rs.map);
-  rs.marker = L.circleMarker(ll[0], { radius: 8, color: accent, weight: 3, fillColor: "#000", fillOpacity: 1 }).addTo(rs.map);
+  // bordo nero + linea lime: si legge bene sulla mappa chiara
+  rs.casing = L.polyline(ll, { color: "#000", weight: 8, opacity: 0.85 }).addTo(rs.map);
+  rs.line = L.polyline(ll, { color: accent, weight: 4.5 }).addTo(rs.map);
+  rs.marker = L.circleMarker(ll[0], { radius: 8, color: "#000", weight: 3, fillColor: accent, fillOpacity: 1 }).addTo(rs.map);
   rs.map.invalidateSize();
   rs.map.fitBounds(rs.line.getBounds(), { padding: [24, 24] });
-}
-
-function setBase(v) {
-  rs.base = v;
-  document.querySelectorAll("#route-base button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
-  if (!rs.map) return;
-  Object.values(rs.layers).forEach((l) => l.remove());
-  rs.layers[v].addTo(rs.map);
-  rs.line?.setStyle({ color: v === "topo" ? "#ff3d7f" : getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() });
 }
 
 // ---------- GPX ----------
