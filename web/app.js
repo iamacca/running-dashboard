@@ -231,10 +231,12 @@ function renderAgenda() {
     const lines = [];
     for (const w of runPlan) {
       const target = [w.target_distance_km && `${w.target_distance_km} km`, w.target_duration_min && `${w.target_duration_min} min`, w.target_pace, w.target_hr_zone].filter(Boolean).join(" · ");
-      lines.push(`<div class="agenda-item"><span class="tag">Corsa · ${TYPE_LABELS[w.workout_type] || w.workout_type}</span> <strong>${esc(w.title)}</strong>${target ? `<div class="muted">${esc(target)}</div>` : ""}</div>`);
+      lines.push(`<div class="agenda-item"><span class="tag">Corsa · ${TYPE_LABELS[w.workout_type] || w.workout_type}</span> <strong>${esc(w.title)}</strong>${movedNote(w)}${target ? `<div class="muted">${esc(target)}</div>` : ""}${done.some(isRun) ? "" : moveControls(w)}</div>`);
     }
+    const away = state.planned.filter((w) => w.original_day === iso && w.day !== iso);
+    for (const w of away) lines.push(`<div class="agenda-item muted"><s>${esc(w.title)}</s> <span class="moved">→ spostata a ${shortDay(w.day)}</span></div>`);
     for (const x of extra) lines.push(`<div class="agenda-item"><span class="tag">${esc(x)}</span> <span class="muted">dalla settimana tipo</span></div>`);
-    if (!runPlan.length && !extra.length) {
+    if (!runPlan.length && !extra.length && !away.length) {
       const rest = plan.find((w) => w.workout_type === "rest");
       lines.push(`<div class="agenda-item muted">${rest ? esc(rest.title) : acts.length ? acts.map(sportName).join(" + ") : "Riposo"}</div>`);
     }
@@ -381,9 +383,10 @@ function renderPlan() {
   $("#plan-list").innerHTML = items.map((w) => {
     const done = w.completed_activity_id && byId.get(w.completed_activity_id);
     const status = w.workout_type === "rest" ? ["todo", "Riposo"] : done ? ["done", `✓ Fatto · ${done.effectiveness_score ?? "–"}/100`] : w.day < today ? ["missed", "✗ Saltato"] : ["todo", "Da fare"];
+    const move = !done ? moveControls(w) : "";
     const target = [w.target_distance_km && `${w.target_distance_km} km`, w.target_duration_min && `${w.target_duration_min} min`, w.target_pace, w.target_hr_zone].filter(Boolean).join(" · ");
     return `<div class="card plan-item"><div class="day">${fmtDate(w.day, { weekday: "short", day: "numeric", month: "short" })}</div>
-      <div><strong>${esc(w.title)}</strong> <span class="tag">${TYPE_LABELS[w.workout_type] || w.workout_type}</span>${target ? `<div class="muted">${esc(target)}</div>` : ""}${w.description ? `<div>${esc(w.description)}</div>` : ""}</div>
+      <div><strong>${esc(w.title)}</strong> <span class="tag">${TYPE_LABELS[w.workout_type] || w.workout_type}</span>${movedNote(w)}${target ? `<div class="muted">${esc(target)}</div>` : ""}${w.description ? `<div>${esc(w.description)}</div>` : ""}${move}</div>
       <div class="status ${status[0]}">${status[1]}</div></div>`;
   }).join("");
 }
@@ -408,9 +411,10 @@ function renderPlanVsDone() {
     const runs = acts.filter(isRun), others = acts.filter((a) => !isRun(a));
     const schedOther = (sched[WEEK_DAYS[i][0]]?.acts || []).filter((a) => ["crossfit", "swim"].includes(a));
     // previsto
-    const planTxt = plan.map((w) => `<strong>${esc(w.title)}</strong>${w.target_distance_km ? ` · ${w.target_distance_km} km` : ""}`);
+    const planTxt = plan.map((w) => `<strong>${esc(w.title)}</strong>${w.target_distance_km ? ` · ${w.target_distance_km} km` : ""}${movedNote(w)}`);
     const schedTxt = schedOther.map((a) => esc((SPORTS.find(([k]) => k === a) || [a, a])[1]));
-    const prev = [...planTxt, ...schedTxt].join("<br>") || `<span class="muted">${rest ? esc(rest.title) : "Riposo"}</span>`;
+    const away = state.planned.filter((w) => w.original_day === iso && w.day !== iso).map((w) => `<span class="muted"><s>${esc(w.title)}</s> <span class="moved">→ spostata a ${shortDay(w.day)}</span></span>`);
+    const prev = [...planTxt, ...schedTxt, ...away].join("<br>") || `<span class="muted">${rest ? esc(rest.title) : "Riposo"}</span>`;
     // fatto
     const done = acts.map((a) => `${sportLabel(a)} ${isRun(a) ? `${((a.distance_m || 0) / 1000).toFixed(1)} km` : fmtHours(a.duration_s || 0)}${a.effectiveness_score != null ? ` · ${a.effectiveness_score}/100` : ""}`).join("<br>") || '<span class="muted">–</span>';
     // esito
@@ -420,7 +424,7 @@ function renderPlanVsDone() {
     otherPlan += schedOther.length; otherDone += Math.min(schedOther.length, others.length);
     const future = iso > todayIso;
     let esito;
-    if (!plan.length && !schedOther.length) esito = acts.length ? '<span class="vs-diff">extra</span>' : '<span class="vs-na">riposo</span>';
+    if (!plan.length && !schedOther.length) esito = acts.length ? '<span class="vs-diff">extra</span>' : away.length ? '<span class="vs-na">spostata</span>' : '<span class="vs-na">riposo</span>';
     else if (plan.length && !runs.length) esito = future || iso === todayIso ? '<span class="vs-na">da fare</span>' : '<span class="vs-miss">✗ saltata</span>';
     else if (plan.length && tgt) { const r = km / tgt; esito = r < 0.85 ? `<span class="vs-diff">↓ ${Math.round(r * 100)}%</span>` : r > 1.15 ? `<span class="vs-diff">↑ ${Math.round(r * 100)}%</span>` : '<span class="vs-ok">✓ in linea</span>'; }
     else if (plan.length) esito = '<span class="vs-ok">✓ fatta</span>';
@@ -437,6 +441,65 @@ function renderPlanVsDone() {
 $("#week-prev").addEventListener("click", () => { vsWeekOffset--; renderPlanVsDone(); });
 $("#week-next").addEventListener("click", () => { vsWeekOffset++; renderPlanVsDone(); });
 $("#week-today").addEventListener("click", () => { vsWeekOffset = 0; renderPlanVsDone(); });
+
+// ---------- spostare una seduta ----------
+// Una seduta non fatta si può spostare di 1 o 2 giorni rispetto al giorno scritto dal coach
+// (o riportare indietro). Gli avvisi non bloccano: segnalano i conflitti con la settimana tipo.
+const HARD = ["intervals", "tempo", "long", "race"];
+const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return localIso(d); };
+const shortDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" });
+const movedNote = (w) => w.original_day && w.original_day !== w.day ? ` <span class="moved">↪ spostata da ${shortDay(w.original_day)}</span>` : "";
+function dayHasCrossfit(iso) {
+  const sched = state.settings?.weekly_schedule || {};
+  const key = WEEK_DAYS[(new Date(`${iso}T12:00:00`).getDay() + 6) % 7][0];
+  if ((sched[key]?.acts || []).includes("crossfit")) return true;
+  return state.planned.some((p) => p.day === iso && p.workout_type === "rest" && /\b(cf|crossfit)\b/i.test(p.title || ""));
+}
+function moveTargets(w) {
+  const orig = w.original_day || w.day, today = localIso(new Date());
+  return [orig, addDays(orig, 1), addDays(orig, 2)].filter((d) => d !== w.day && d >= today);
+}
+function moveWarnings(w, iso) {
+  const out = [], hard = HARD.includes(w.workout_type), quality = ["intervals", "tempo"].includes(w.workout_type);
+  const runsOn = (d) => state.planned.filter((p) => p.id !== w.id && p.day === d && p.workout_type !== "rest");
+  for (const p of runsOn(iso)) out.push(["easy", "recovery"].includes(p.workout_type) && w.workout_type !== "easy"
+    ? `C'è già "${p.title}": fai solo la seduta spostata e salta la facile.`
+    : `C'è già "${p.title}" quel giorno: diventerebbero due corse, meglio farne una sola.`);
+  if (hard && dayHasCrossfit(iso)) out.push("Stesso giorno del CrossFit: meglio una corsa facile o una qualità breve.");
+  if (quality && dayHasCrossfit(addDays(iso, -1))) out.push("Il giorno dopo un CrossFit: niente ripetute dure, rischi di farla stanco.");
+  if (hard) for (const d of [addDays(iso, -1), addDays(iso, 1)]) {
+    for (const p of runsOn(d)) if (HARD.includes(p.workout_type)) out.push(`Attaccata a "${p.title}" (${shortDay(d)}): due sedute impegnative di fila.`);
+  }
+  return out;
+}
+function moveControls(w) {
+  if (w.workout_type === "rest" || !moveTargets(w).length) return "";
+  return `<div class="move"><button type="button" class="ghost small move-btn" data-move="${w.id}">Sposta ▾</button><div class="move-panel hidden" data-panel="${w.id}"></div></div>`;
+}
+document.addEventListener("click", async (e) => {
+  const open = e.target.closest("[data-move]");
+  if (open) {
+    const w = state.planned.find((p) => p.id === open.dataset.move);
+    const panel = open.nextElementSibling;
+    if (!panel.classList.contains("hidden")) { panel.classList.add("hidden"); return; }
+    panel.innerHTML = moveTargets(w).map((d) => {
+      const warn = moveWarnings(w, d);
+      const back = d === (w.original_day || w.day);
+      return `<div class="move-opt"><button type="button" class="btn move-to ${warn.length ? "warn" : ""}" data-move-to="${d}" data-id="${w.id}">${back ? "↩ Riporta a" : "→"} ${shortDay(d)}</button>${warn.length ? `<ul class="move-warn">${warn.map((t) => `<li>⚠ ${esc(t)}</li>`).join("")}</ul>` : '<span class="move-ok">✓ nessun conflitto</span>'}</div>`;
+    }).join("") + '<p class="muted move-hint">Il coach terrà la seduta nel giorno nuovo alla revisione di domenica.</p>';
+    panel.classList.remove("hidden");
+    return;
+  }
+  const go = e.target.closest("[data-move-to]");
+  if (go) {
+    go.disabled = true;
+    const { data, error } = await sb.rpc("move_planned_workout", { p_id: go.dataset.id, p_day: go.dataset.moveTo });
+    if (error) { go.disabled = false; return alert(`Non spostata: ${error.message}`); }
+    const row = Array.isArray(data) ? data[0] : data;
+    state.planned = state.planned.map((p) => (p.id === row.id ? row : p)).sort((a, b) => a.day.localeCompare(b.day));
+    renderAgenda(); renderPlan(); renderPlanVsDone();
+  }
+});
 
 // ---------- impostazioni ----------
 function renderSettings() {

@@ -95,7 +95,9 @@ create table if not exists planned_workouts (
   target_duration_min double precision,
   target_pace text,
   target_hr_zone text,
-  completed_activity_id text references activities(id) on delete set null
+  completed_activity_id text references activities(id) on delete set null,
+  original_day date,                   -- giorno scritto dal coach, se Andrea l'ha spostata
+  moved_at timestamptz
 );
 create index if not exists planned_day_idx on planned_workouts (day);
 
@@ -137,6 +139,9 @@ grant all on all sequences in schema public to service_role;
 grant select on activities, training_plans, planned_workouts to authenticated;
 grant select, insert, update, delete on races, athlete_settings to authenticated;
 grant execute on function is_owner() to authenticated;
+
+-- Spostare le sedute dalla dashboard: funzione move_planned_workout,
+-- vedi supabase/migrations/2026-12-08_move_workouts.sql (eseguilo dopo questo file).
 
 -- >>> Sostituisci con la tua email ed esegui:
 -- insert into app_owner (email) values ('la-tua-email@esempio.it');
