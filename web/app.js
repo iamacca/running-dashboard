@@ -110,6 +110,7 @@ function chartDefaults() {
   Chart.defaults.plugins.tooltip.borderColor = css("--border");
   Chart.defaults.plugins.tooltip.borderWidth = 1;
   Chart.defaults.interaction = { mode: "index", intersect: false };
+  Chart.defaults.aspectRatio = matchMedia("(max-width: 700px)").matches ? 1.35 : 2;
 }
 
 function makeChart(id, cfg) { state.charts[id]?.destroy(); state.charts[id] = new Chart($(id), cfg); }
@@ -331,7 +332,7 @@ function renderRaces() {
   const past = state.races.filter((r) => r.race_date < today).reverse();
   const card = (r, future) => `
     <div class="card">
-      <div class="row">
+      <div class="row race-head">
         <div><h2>${esc(r.name)} <span class="tag">Priorità ${r.priority}</span></h2>
           <span class="muted">${fmtDate(r.race_date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${r.terrain === "trail" ? "Trail" : "Strada"} · ${r.distance_km} km${r.elevation_gain_m ? ` · ${r.elevation_gain_m} m D+` : ""}${r.location ? ` · ${esc(r.location)}` : ""}</span></div>
         ${future ? `<div class="countdown">${Math.ceil((new Date(r.race_date) - new Date(today)) / 864e5)} gg</div>` : ""}
@@ -340,10 +341,10 @@ function renderRaces() {
       <p>${r.goal_time_s ? `Obiettivo ${fmtDur(r.goal_time_s)}${r.terrain === "trail" ? "" : ` (${fmtPace(r.goal_time_s / r.distance_km)})`}` : ""}${r.result_time_s ? ` · Risultato ${fmtDur(r.result_time_s)}` : ""}</p>
       ${r.notes ? `<p class="muted">${esc(r.notes)}</p>` : ""}
       ${r.url && /^https?:\/\//.test(r.url) ? `<p><a href="${esc(r.url)}" target="_blank" rel="noopener">Sito della gara</a></p>` : ""}
-      <button class="btn small" data-edit="${r.id}">Modifica</button>
-      <button class="btn small" data-del="${r.id}">Elimina</button>
+      <div class="actions"><button class="btn small" data-edit="${r.id}">Modifica</button>
+      <button class="btn small" data-del="${r.id}">Elimina</button></div>
     </div>`;
-  $("#race-list").innerHTML = `<h2>In programma</h2>${up.map((r) => card(r, true)).join("") || '<p class="muted">Nessuna gara in programma.</p>'}<h2>Passate</h2>${past.map((r) => card(r, false)).join("") || '<p class="muted">Nessuna.</p>'}`;
+  $("#race-list").innerHTML = `<h2 class="section-title">In programma</h2>${up.map((r) => card(r, true)).join("") || '<p class="muted">Nessuna gara in programma.</p>'}<h2 class="section-title">Passate</h2>${past.map((r) => card(r, false)).join("") || '<p class="muted">Nessuna.</p>'}`;
   document.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
     if (!window.confirm("Eliminare questa gara?")) return;
     const { error } = await sb.from("races").delete().eq("id", b.dataset.del);
@@ -358,7 +359,7 @@ function renderRaces() {
     f.location.value = r.location || ""; f.priority.value = r.priority;
     f.goal.value = r.goal_time_s ? fmtHms(r.goal_time_s) : ""; f.url.value = r.url || ""; f.notes.value = r.notes || "";
     f.dataset.editId = r.id; f.querySelector("button[type=submit]").textContent = "Aggiorna gara";
-    f.scrollIntoView({ behavior: "smooth" });
+    f.closest("details").open = true; f.scrollIntoView({ behavior: "smooth" });
   }));
 }
 
@@ -378,7 +379,7 @@ $("#race-form").addEventListener("submit", async (e) => {
   state.races = state.races.filter((r) => r.id !== data.id).concat(data);
   state.races.sort((a, b) => a.race_date.localeCompare(b.race_date));
   delete e.target.dataset.editId; e.target.querySelector("button[type=submit]").textContent = "Salva gara";
-  e.target.reset(); renderRaces(); renderOverview();
+  e.target.reset(); e.target.closest("details").open = false; renderRaces(); renderOverview();
 });
 
 // ---------- piano ----------
@@ -444,9 +445,9 @@ function renderPlanVsDone() {
     else if (plan.length && tgt) { const r = km / tgt; esito = r < 0.85 ? `<span class="vs-diff">↓ ${Math.round(r * 100)}%</span>` : r > 1.15 ? `<span class="vs-diff">↑ ${Math.round(r * 100)}%</span>` : '<span class="vs-ok">✓ in linea</span>'; }
     else if (plan.length) esito = '<span class="vs-ok">✓ fatta</span>';
     else esito = others.length ? '<span class="vs-ok">✓ fatto</span>' : future || iso === todayIso ? '<span class="vs-na">da fare</span>' : '<span class="vs-miss">✗ saltato</span>';
-    rows.push(`<tr class="${iso === todayIso ? "today" : ""}"><td>${d.toLocaleDateString("it-IT", { weekday: "short", day: "numeric" })}</td><td>${prev}</td><td>${done}</td><td>${esito}</td></tr>`);
+    rows.push(`<tr class="${iso === todayIso ? "today" : ""}"><td>${d.toLocaleDateString("it-IT", { weekday: "short", day: "numeric" })}</td><td data-l="Previsto">${prev}</td><td data-l="Fatto">${done}</td><td class="esito">${esito}</td></tr>`);
   }
-  $("#week-vs").innerHTML = `<tr><th>Giorno</th><th>Previsto</th><th>Fatto</th><th>Esito</th></tr>${rows.join("")}`;
+  $("#week-vs").innerHTML = `<tr class="vs-head"><th>Giorno</th><th>Previsto</th><th>Fatto</th><th>Esito</th></tr>${rows.join("")}`;
   $("#week-summary").innerHTML = [
     ["Km di corsa", `${kmDone.toFixed(1)} / ${kmPlan.toFixed(1)}`],
     ["Corse", `${runsDone} / ${runsPlan}`],

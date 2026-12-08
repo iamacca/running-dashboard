@@ -93,16 +93,16 @@ main { max-width: 1200px; margin: 0 auto; padding: 24px; }
 .score.good { --c: var(--good); } .score.ok { --c: var(--warning); } .score.bad { --c: var(--critical); }
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid currentColor; }
 .badge.good { color: var(--good); } .badge.ok { color: var(--warning); } .badge.bad { color: var(--critical); }
-.tag { font: 600 11px var(--body); letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
+.tag { white-space: nowrap; display: inline-block; font: 600 11px var(--body); letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
 .zonebar { display: flex; height: 8px; gap: 2px; margin: 2px 0; }
 .zonebar span { border-radius: 4px; min-width: 2px; }
 .zonelegend { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; }
 .zonelegend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
 
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
 .form-grid .wide { grid-column: 1 / -1; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); font-weight: 600; letter-spacing: .04em; }
-input, select, textarea { font: 15px var(--body); padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-primary); }
+input, select, textarea { font: 16px var(--body); min-height: 44px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-primary); }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 button[type=submit], .btn { font: 700 15px var(--body); padding: 12px 22px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
 .btn.small { padding: 6px 14px; font-size: 13px; background: none; color: var(--text-primary); border: 1px solid var(--border); }
@@ -116,7 +116,7 @@ button[type=submit], .btn { font: 700 15px var(--body); padding: 12px 22px; bord
 .plan-item .day { font-family: var(--display); font-weight: 800; font-size: 20px; text-transform: uppercase; }
 .status { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .status.done { color: var(--good); } .status.missed { color: var(--critical); } .status.todo { color: var(--text-secondary); }
-.countdown { font-family: var(--display); font-weight: 800; font-style: italic; font-size: 48px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.countdown { white-space: nowrap; font-family: var(--display); font-weight: 800; font-style: italic; font-size: 48px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
 canvas { max-height: 280px; }
 
 /* Mobile: barra di navigazione in basso con icone */
@@ -180,3 +180,52 @@ canvas { max-height: 280px; }
 .move-warn { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--warning); flex-basis: 100%; }
 .move-ok { font-size: 13px; color: var(--good); }
 .move-hint { margin: 0; font-size: 12px; }
+
+/* Gare */
+.add-race summary { cursor: pointer; list-style: none; }
+.add-race summary::-webkit-details-marker { display: none; }
+.add-race summary h2 { margin: 0; color: var(--accent); }
+.add-race[open] summary { margin-bottom: 16px; }
+.race-head { align-items: flex-start; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.section-title + .card, .section-title + p { margin-top: 0; }
+
+/* Tocchi comodi su touch */
+.ghost.small, .move-btn, .btn.small, .week-nav .ghost { min-height: 40px; min-width: 40px; }
+.week-nav .ghost { background: var(--surface-2); color: var(--text-primary); }
+.vs-table .esito { white-space: nowrap; }
+
+/* Telefono: tabella settimana diventa una lista di giorni */
+@media (max-width: 700px) {
+  .row { flex-wrap: wrap; }
+  .plan-head select { width: 100%; }
+  #week-title { font-size: 20px; flex: 1 1 100%; }
+  .week-nav { width: 100%; }
+  .week-nav .ghost { flex: 1; }
+  .week-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .week-summary > div:not(.muted) { background: var(--surface-2); border-radius: 14px; padding: 10px 12px; font-size: 12px; }
+  .week-summary strong { font-size: 20px; white-space: nowrap; }
+  .week-summary .muted { grid-column: 1 / -1; }
+  .vs-table, .vs-table tbody { display: block; }
+  .vs-table .vs-head { display: none; }
+  .vs-table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px; border-bottom: 1px solid var(--border); }
+  .vs-table tr.today { background: var(--surface-2); border-radius: 14px; }
+  .vs-table td { display: block; border: 0; padding: 0; background: none !important; }
+  .vs-table td:first-child { font-family: var(--display); font-weight: 800; font-size: 20px; text-transform: uppercase; width: auto; }
+  .vs-table td.esito { grid-column: 2; grid-row: 1; text-align: right; }
+  .vs-table td[data-l] { grid-column: 1 / -1; font-size: 14px; }
+  .vs-table td[data-l]::before { content: attr(data-l); display: block; font: 600 10px var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--text-secondary); }
+  .plan-item { grid-template-columns: 1fr auto; }
+  .plan-item > div:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .plan-item .status { grid-column: 2; grid-row: 1; }
+  .countdown { font-size: 40px; }
+  .race-head > div:first-child { flex: 1 1 60%; }
+  .sport-pick { flex: 1 1 0; min-width: 150px; }
+  .sport-pick select { min-width: 0; flex: 1; }
+  .move-to { width: 100%; }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  header { gap: 12px; padding: 12px 16px; }
+  nav button { padding: 8px 10px; font-size: 13px; }
+  header h1 { font-size: 22px; }
+}
