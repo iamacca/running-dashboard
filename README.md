@@ -42,6 +42,11 @@ Garmin Personal API ──(GitHub Action ogni notte)──> analisi ──> Supa
 4. **Pages**: rendi il repo pubblico, poi Settings -> Pages -> Source: GitHub Actions.
 5. **Storico**: Actions -> Sync Garmin -> Run workflow con `days = 365`.
 
+## Aggiornare il database
+
+Quando una modifica aggiunge colonne, trovi lo script in `supabase/migrations/`: eseguilo una
+volta in Supabase -> SQL Editor. `schema.sql` resta la versione completa per un progetto nuovo.
+
 ## Piano mensile
 
 Riepiloghi e piani sono dati personali, quindi **non stanno in questo repo pubblico** ma nel

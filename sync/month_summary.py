@@ -55,6 +55,7 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
             "runs": len(wk),
             "long_run_km": _r(max((km(a) for a in wk), default=0)),
             "trimp": _r(sum(a.get("trimp") or 0 for a in wk), 0),
+            "elevation_m": _r(sum(a.get("elevation_gain_m") or 0 for a in wk), 0),
         })
 
     # Forma e fatica a fine mese
@@ -105,12 +106,15 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
         "date": r["race_date"],
         "days_from_month_end": (_d(r["race_date"]) - last).days,
         "distance_km": r.get("distance_km"),
+        "terrain": r.get("terrain") or "road",
+        "elevation_gain_m": r.get("elevation_gain_m"),
         "priority": r.get("priority"),
         "goal": an.fmt_dur(r["goal_time_s"]) if r.get("goal_time_s") else None,
         "notes": r.get("notes"),
     } for r in races if last < _d(r["race_date"]) <= horizon]
     recent_results = [{
         "date": r["race_date"], "distance_km": r.get("distance_km"), "priority": r.get("priority"),
+        "terrain": r.get("terrain") or "road", "elevation_gain_m": r.get("elevation_gain_m"),
         "goal": an.fmt_dur(r["goal_time_s"]) if r.get("goal_time_s") else None,
         "result": an.fmt_dur(r["result_time_s"]) if r.get("result_time_s") else None,
     } for r in races if last - timedelta(days=120) <= _d(r["race_date"]) <= last]
@@ -125,6 +129,7 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
             "hr_max": s.get("hr_max"), "hr_rest": s.get("hr_rest"), "lthr": s.get("lthr"),
             "threshold_pace": an.fmt_pace(s.get("threshold_pace_s_per_km")) if s.get("threshold_pace_s_per_km") else None,
             "vo2max_latest": vo2[-1] if vo2 else None,
+            "utmb_index": s.get("utmb_index"), "itra_score": s.get("itra_score"),
         },
         "month_totals": {
             "runs": len(in_month),
