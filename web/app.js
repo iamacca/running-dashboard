@@ -77,7 +77,7 @@ async function loadAll() {
   state.settings = s.data;
 }
 
-function renderAll() { renderOverview(); renderWorkouts(); renderRaces(); renderPlan(); renderSettings(); renderWeek(); }
+function renderAll() { renderOverview(); renderWorkouts(); renderRaces(); renderPlan(); renderPlanVsDone(); renderSettings(); renderWeek(); }
 
 // ---------- tabs ----------
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
@@ -283,6 +283,30 @@ function renderWorkouts() {
 }
 $("#workout-filter").addEventListener("change", renderWorkouts);
 
+// ---------- previsioni gara ----------
+// Riegel sui "km-sforzo" (km + D+/100): vale per strada e trail. Esponente più alto oltre i 42 km-sforzo
+// perché in ultra il calo di velocità è maggiore. Usa le 3 corse migliori degli ultimi 120 giorni.
+const effortKm = (km, dplus) => km + (dplus || 0) / 100;
+function predictRace(r) {
+  const since = Date.now() - 120 * 864e5;
+  const target = effortKm(r.distance_km, r.elevation_gain_m);
+  const k = target > 42 ? 1.15 : 1.06;
+  const preds = state.activities.filter((a) => isRun(a) && a.distance_m >= 5000 && a.duration_s && new Date(a.start_time) >= since)
+    .map((a) => a.duration_s * Math.pow(target / effortKm(a.distance_m / 1000, a.elevation_gain_m), k))
+    .sort((a, b) => a - b).slice(0, 3);
+  if (!preds.length) return null;
+  return { time: preds.reduce((s, t) => s + t, 0) / preds.length, n: preds.length, target, maxRef: Math.max(...state.activities.filter((a) => isRun(a) && new Date(a.start_time) >= since).map((a) => effortKm((a.distance_m || 0) / 1000, a.elevation_gain_m))) };
+}
+function predictionHtml(r) {
+  const p = predictRace(r);
+  if (!p) return '<p class="muted">Stima tempo: servono corse di almeno 5 km negli ultimi 4 mesi.</p>';
+  const pace = r.terrain === "trail" ? `${fmtPace(p.time / p.target).replace("/km", "")}/km-sforzo` : fmtPace(p.time / r.distance_km);
+  const gap = r.goal_time_s ? p.time - r.goal_time_s : null;
+  const gapTxt = gap == null ? "" : Math.abs(gap) < 120 ? " · in linea con l'obiettivo" : gap > 0 ? ` · ${fmtHours(gap)} sopra l'obiettivo` : ` · ${fmtHours(-gap)} sotto l'obiettivo`;
+  const far = p.target > p.maxRef * 2 ? ` La gara vale ${p.target.toFixed(0)} km-sforzo, più del doppio della tua corsa più lunga recente (${p.maxRef.toFixed(0)}): stima molto incerta.` : "";
+  return `<p class="prediction">Stima oggi: <strong>${fmtHours(p.time)}</strong> <span class="muted">(${pace}${gapTxt})</span><br><span class="muted">Dalle tue ${p.n} corse migliori degli ultimi 4 mesi, a parità di sforzo.${far}</span></p>`;
+}
+
 // ---------- gare ----------
 function renderRaces() {
   const today = isoDay(new Date());
@@ -295,6 +319,7 @@ function renderRaces() {
           <span class="muted">${fmtDate(r.race_date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${r.terrain === "trail" ? "Trail" : "Strada"} · ${r.distance_km} km${r.elevation_gain_m ? ` · ${r.elevation_gain_m} m D+` : ""}${r.location ? ` · ${esc(r.location)}` : ""}</span></div>
         ${future ? `<div class="countdown">${Math.ceil((new Date(r.race_date) - new Date(today)) / 864e5)} gg</div>` : ""}
       </div>
+      ${future ? predictionHtml(r) : ""}
       <p>${r.goal_time_s ? `Obiettivo ${fmtDur(r.goal_time_s)}${r.terrain === "trail" ? "" : ` (${fmtPace(r.goal_time_s / r.distance_km)})`}` : ""}${r.result_time_s ? ` · Risultato ${fmtDur(r.result_time_s)}` : ""}</p>
       ${r.notes ? `<p class="muted">${esc(r.notes)}</p>` : ""}
       ${r.url && /^https?:\/\//.test(r.url) ? `<p><a href="${esc(r.url)}" target="_blank" rel="noopener">Sito della gara</a></p>` : ""}
@@ -362,6 +387,56 @@ function renderPlan() {
       <div class="status ${status[0]}">${status[1]}</div></div>`;
   }).join("");
 }
+
+// ---------- piano vs fatto (settimana) ----------
+let vsWeekOffset = 0;
+const localIso = (d) => isoDay(new Date(d.getTime() - d.getTimezoneOffset() * 6e4));
+function renderPlanVsDone() {
+  const start = weekStart(new Date()); start.setDate(start.getDate() + 7 * vsWeekOffset);
+  const end = new Date(start); end.setDate(end.getDate() + 6);
+  $("#week-title").textContent = `Settimana ${isoWeek(start)} · ${fmtDate(start, { day: "numeric", month: "short" })} – ${fmtDate(end, { day: "numeric", month: "short" })}`;
+  const sched = state.settings?.weekly_schedule || {};
+  const todayIso = localIso(new Date());
+  let kmPlan = 0, kmDone = 0, runsPlan = 0, runsDone = 0, otherPlan = 0, otherDone = 0;
+  const rows = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start); d.setDate(d.getDate() + i);
+    const iso = localIso(d);
+    const plan = state.planned.filter((w) => w.day === iso && w.workout_type !== "rest");
+    const rest = state.planned.find((w) => w.day === iso && w.workout_type === "rest");
+    const acts = state.activities.filter((a) => localIso(new Date(a.start_time)) === iso);
+    const runs = acts.filter(isRun), others = acts.filter((a) => !isRun(a));
+    const schedOther = (sched[WEEK_DAYS[i][0]]?.acts || []).filter((a) => ["crossfit", "swim"].includes(a));
+    // previsto
+    const planTxt = plan.map((w) => `<strong>${esc(w.title)}</strong>${w.target_distance_km ? ` · ${w.target_distance_km} km` : ""}`);
+    const schedTxt = schedOther.map((a) => esc((SPORTS.find(([k]) => k === a) || [a, a])[1]));
+    const prev = [...planTxt, ...schedTxt].join("<br>") || `<span class="muted">${rest ? esc(rest.title) : "Riposo"}</span>`;
+    // fatto
+    const done = acts.map((a) => `${sportLabel(a)} ${isRun(a) ? `${((a.distance_m || 0) / 1000).toFixed(1)} km` : fmtHours(a.duration_s || 0)}${a.effectiveness_score != null ? ` · ${a.effectiveness_score}/100` : ""}`).join("<br>") || '<span class="muted">–</span>';
+    // esito
+    const tgt = plan.reduce((s, w) => s + (w.target_distance_km || 0), 0);
+    const km = runs.reduce((s, a) => s + (a.distance_m || 0), 0) / 1000;
+    kmPlan += tgt; kmDone += km; runsPlan += plan.length; runsDone += Math.min(plan.length, runs.length);
+    otherPlan += schedOther.length; otherDone += Math.min(schedOther.length, others.length);
+    const future = iso > todayIso;
+    let esito;
+    if (!plan.length && !schedOther.length) esito = acts.length ? '<span class="vs-diff">extra</span>' : '<span class="vs-na">riposo</span>';
+    else if (plan.length && !runs.length) esito = future || iso === todayIso ? '<span class="vs-na">da fare</span>' : '<span class="vs-miss">✗ saltata</span>';
+    else if (plan.length && tgt) { const r = km / tgt; esito = r < 0.85 ? `<span class="vs-diff">↓ ${Math.round(r * 100)}%</span>` : r > 1.15 ? `<span class="vs-diff">↑ ${Math.round(r * 100)}%</span>` : '<span class="vs-ok">✓ in linea</span>'; }
+    else if (plan.length) esito = '<span class="vs-ok">✓ fatta</span>';
+    else esito = others.length ? '<span class="vs-ok">✓ fatto</span>' : future || iso === todayIso ? '<span class="vs-na">da fare</span>' : '<span class="vs-miss">✗ saltato</span>';
+    rows.push(`<tr class="${iso === todayIso ? "today" : ""}"><td>${d.toLocaleDateString("it-IT", { weekday: "short", day: "numeric" })}</td><td>${prev}</td><td>${done}</td><td>${esito}</td></tr>`);
+  }
+  $("#week-vs").innerHTML = `<tr><th>Giorno</th><th>Previsto</th><th>Fatto</th><th>Esito</th></tr>${rows.join("")}`;
+  $("#week-summary").innerHTML = [
+    ["Km di corsa", `${kmDone.toFixed(1)} / ${kmPlan.toFixed(1)}`],
+    ["Corse", `${runsDone} / ${runsPlan}`],
+    ["Altri sport", `${otherDone} / ${otherPlan}`],
+  ].map(([l, v]) => `<div>${l}<br><strong>${v}</strong></div>`).join("") + '<div class="muted" style="align-self:end">fatto / previsto</div>';
+}
+$("#week-prev").addEventListener("click", () => { vsWeekOffset--; renderPlanVsDone(); });
+$("#week-next").addEventListener("click", () => { vsWeekOffset++; renderPlanVsDone(); });
+$("#week-today").addEventListener("click", () => { vsWeekOffset = 0; renderPlanVsDone(); });
 
 // ---------- impostazioni ----------
 function renderSettings() {

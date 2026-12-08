@@ -114,6 +114,14 @@ def lap_variability(laps: list[dict]) -> float:
     return (sum((p - mean) ** 2 for p in paces) / len(paces)) ** 0.5 / mean
 
 
+HILLY_M_PER_KM = 15
+
+
+def is_hilly(a: dict) -> bool:
+    km = (a.get("distance_m") or 0) / 1000
+    return bool(km) and (a.get("elevation_gain_m") or 0) / km >= HILLY_M_PER_KM
+
+
 def classify(a: dict, zones: list[float], laps: list[dict], race_dates: set[date], planned: dict | None) -> str:
     day = date.fromisoformat(str(a["start_time"])[:10])
     if day in race_dates:
@@ -134,9 +142,18 @@ def classify(a: dict, zones: list[float], laps: list[dict], race_dates: set[date
     high = (zones[3] + zones[4]) / total
     mid = zones[2] / total
     dur_min = (a.get("duration_s") or 0) / 60
-    if lap_variability(laps) > 0.12 and high > 0.1:
+    hilly = is_hilly(a)
+    te_an = a.get("training_effect_anaerobic")
+    te_ae = a.get("training_effect_aerobic")
+    # Ripetute: se Garmin dà l'effetto anaerobico lo usiamo (in collina i lap cambiano passo anche
+    # senza ripetute); altrimenti variabilità dei lap, più severa sui percorsi collinari.
+    if te_an is not None:
+        if te_an >= 2.5 and high > 0.1:
+            return "intervals"
+    elif lap_variability(laps) > (0.2 if hilly else 0.12) and high > 0.1:
         return "intervals"
-    if high + mid > 0.4 and dur_min < 80:
+    # Medio/soglia: in collina la FC sale sulle salite, quindi serve più tempo in Z3+.
+    if high + mid > (0.55 if hilly else 0.4) and dur_min < 80 and (te_ae is None or te_ae >= 3.0):
         return "tempo"
     if dur_min >= 80 or (a.get("distance_m") or 0) >= 16000:
         return "long"
@@ -181,9 +198,16 @@ def effectiveness(a: dict, wtype: str, zones: list[float], decoup: float | None,
     if exp:
         if "low" in exp:
             lo = exp["low"][0]
+            if is_hilly(a):
+                # In salita la FC sale anche a sforzo facile: soglia più tollerante.
+                lo -= 0.1
+                parts.append(f"Percorso collinare ({(a.get('elevation_gain_m') or 0):.0f} m D+): in salita la FC sale anche a sforzo facile, quindi valuto le zone con più tolleranza.")
             if low >= lo:
                 score += 15
                 parts.append(f"Hai tenuto l'intensità giusta: {low:.0%} del tempo in Z1-Z2, quindi lo stimolo aerobico è pulito e il recupero non ne risente.")
+            elif low >= lo - 0.1:
+                score -= 5
+                parts.append(f"{low:.0%} del tempo in Z1-Z2 (obiettivo {lo:.0%}): appena sopra l'intensità ideale, la prossima volta rallenta un filo.")
             else:
                 score -= 20
                 parts.append(f"Solo {low:.0%} del tempo in Z1-Z2 (obiettivo almeno {lo:.0%}): troppo veloce per una {label}. Rischi di accumulare fatica senza guadagnare base aerobica.")
