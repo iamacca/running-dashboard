@@ -21,7 +21,7 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garm
         if not settings_row.get(k):
             settings_row[k] = v
     print("Parametri FC:", ", ".join(k for k in ("hr_max", "hr_rest", "lthr") if settings_row.get(k)) or "stimati")
-    history = db.select("activities", {"select": "id,start_time,max_hr,trimp", "order": "start_time.asc"})
+    history = db.select("activities", {"select": "id,start_time,sport,duration_s,max_hr,trimp", "order": "start_time.asc"})
     s = an.Settings.from_row(settings_row).filled(history + acts)
     bounds = an.zone_bounds(s)
 
@@ -40,11 +40,18 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garm
     for a in sorted(acts, key=lambda x: x["start_time"]):
         day = date.fromisoformat(str(a["start_time"])[:10])
         if not is_run_sport(a.get("sport")):
-            # Altri sport (CrossFit, nuoto...): solo carico, niente zone né paragrafo di efficacia.
+            # Altri sport (CrossFit, nuoto...): carico e efficacia rispetto alla settimana tipo.
             t = an.trimp(a.get("duration_s"), a.get("avg_hr"), s)
             a.update({"trimp": t, "avg_pace_s_per_km": None, "workout_type": None, "hr_zone_s": None,
-                      "decoupling_pct": None, "effectiveness_score": None, "effectiveness_text": None,
-                      "planned_workout_id": None})
+                      "decoupling_pct": None, "planned_workout_id": None})
+            grp = an.sport_group(a.get("sport"))
+            same = [h for h in history if an.sport_group(h.get("sport")) == grp and h["start_time"] < str(a["start_time"]) and h["id"] != a["id"]]
+            start = min(daily) if daily else day
+            load = an.load_series(daily, start, day - timedelta(days=1)) if day > start else {}
+            ctl, atl = load.get(day - timedelta(days=1), (0.0, 0.0))
+            nxt = planned_by_day.get((day + timedelta(days=1)).isoformat())
+            score, text = an.other_effectiveness(a, bounds, same, settings_row.get("weekly_schedule"), nxt, ctl, atl)
+            a.update({"effectiveness_score": score, "effectiveness_text": text})
             if t:
                 daily[day] = daily.get(day, 0) + t
             db.upsert("activities", a, on_conflict="id")

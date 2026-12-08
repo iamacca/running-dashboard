@@ -94,3 +94,8 @@ canvas { max-height: 280px; }
 
 .list-filter { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .list-filter select { width: auto; }
+
+.agenda { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.agenda-day .label { font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; text-transform: capitalize; }
+.agenda-item { margin: 4px 0; }
+.agenda-done { margin-top: 8px; color: var(--good); font-size: 14px; }

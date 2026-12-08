@@ -263,3 +263,108 @@ def load_series(daily_trimp: dict[date, float], start: date, end: date) -> dict[
         out[d] = (ctl, atl)
         d += timedelta(days=1)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Altri sport (CrossFit, nuoto, bici...): efficacia rispetto al ruolo nella settimana
+# ---------------------------------------------------------------------------
+SPORT_NAMES = {"crossfit": "CrossFit", "swim": "nuoto", "bike": "bici", "other": "allenamento"}
+DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def sport_group(sport: str | None) -> str:
+    """Stessi gruppi della dashboard (web/app.js, sportGroup)."""
+    s = (sport or "running").lower()
+    if "trail" in s:
+        return "trail"
+    if "run" in s:
+        return "road"
+    if "swim" in s:
+        return "swim"
+    if any(k in s for k in ("strength", "hiit", "crossfit", "cardio", "fitness", "boxing", "training")):
+        return "crossfit"
+    if any(k in s for k in ("cycl", "bik", "ride", "spin")):
+        return "bike"
+    return "other"
+
+
+def other_effectiveness(a: dict, bounds: list[float], same_sport: list[dict], schedule: dict | None,
+                        next_day_run: dict | None, ctl: float, atl: float) -> tuple[int, str]:
+    """Punteggio 0-100 e paragrafo per un allenamento non di corsa.
+
+    same_sport: sessioni precedenti dello stesso gruppo (per durata e carico abituali).
+    next_day_run: seduta di corsa del piano per il giorno dopo, se c'è.
+    """
+    group = sport_group(a.get("sport"))
+    name = SPORT_NAMES.get(group, "allenamento")
+    day = date.fromisoformat(str(a["start_time"])[:10])
+    dur = a.get("duration_s") or 0
+    hr = a.get("avg_hr")
+    t = a.get("trimp") or 0
+    score = 70
+    parts = [f"{name[0].upper() + name[1:]} di {fmt_dur(dur)}" + (f", FC media {int(hr)} bpm." if hr else ".")]
+    zone = zone_of(hr, bounds) + 1 if hr else None
+
+    # 1. Coerenza con la settimana tipo
+    planned_acts = ((schedule or {}).get(DAY_KEYS[day.weekday()]) or {}).get("acts") or []
+    if schedule:
+        if group in planned_acts:
+            score += 10
+            parts.append("Era in programma nella tua settimana tipo: bene la costanza.")
+        else:
+            parts.append("Non era previsto nella settimana tipo di questo giorno: va bene, ma tienine conto nel carico.")
+
+    # 2. Durata e carico rispetto al solito per questo sport
+    durs = sorted(x["duration_s"] for x in same_sport[-8:] if x.get("duration_s"))
+    loads = sorted(x["trimp"] for x in same_sport[-8:] if x.get("trimp"))
+    if len(durs) >= 3 and dur:
+        med = durs[len(durs) // 2]
+        r = dur / med
+        if 0.75 <= r <= 1.3:
+            score += 5
+            parts.append(f"Durata in linea con le tue sessioni abituali ({fmt_dur(med)}).")
+        elif r < 0.75:
+            score -= 10
+            parts.append(f"Più corta del solito ({fmt_dur(med)} di media): stimolo ridotto.")
+        else:
+            parts.append(f"Più lunga del solito ({fmt_dur(med)} di media): carico extra da recuperare.")
+    hard = bool(loads) and len(loads) >= 3 and t > loads[len(loads) // 2] * 1.3
+
+    # 3. Intensità rispetto al ruolo
+    if group == "swim":
+        if zone and zone <= 2:
+            score += 10
+            parts.append(f"Intensità bassa (Z{zone}): ideale come recupero attivo per le gambe.")
+        elif zone and zone >= 4:
+            score -= 5
+            parts.append(f"Intensità alta (Z{zone}): se il nuoto serve a rilassarti, tienilo più tranquillo.")
+    elif group == "crossfit":
+        if zone and zone >= 3:
+            score += 5
+            parts.append(f"Sessione intensa (FC media in Z{zone}): buon lavoro di forza e potenza, utile anche in salita.")
+        elif zone:
+            parts.append(f"Sessione a intensità moderata (Z{zone}).")
+
+    # 4. Interferenza con la corsa del giorno dopo
+    if next_day_run and next_day_run.get("workout_type") in ("intervals", "tempo", "long", "race"):
+        what = {"intervals": "le ripetute", "tempo": "la seduta di soglia", "long": "il lungo", "race": "la gara"}[next_day_run["workout_type"]]
+        if hard or (zone and zone >= 4):
+            score -= 15
+            verb = "ci sono" if what.startswith("le ") else "c'è"
+            parts.append(f"Attenzione: domani {verb} {what} e oggi il carico è stato alto. Rischi di arrivarci con le gambe stanche.")
+        else:
+            score += 5
+            parts.append(f"Carico contenuto in vista di {what} di domani: scelta giusta.")
+    elif hard:
+        parts.append("Carico più alto del solito: dai priorità al recupero nella prossima corsa.")
+
+    # 5. Contesto di carico
+    tsb = ctl - atl
+    if ctl > 0 and tsb < -30:
+        score -= 5
+        parts.append(f"Sei in un periodo di carico alto (forma {tsb:.0f}): occhio al recupero.")
+
+    score = max(0, min(100, score))
+    verdict = "molto efficace" if score >= 85 else "efficace" if score >= 70 else "poco efficace" if score >= 50 else "da rivedere"
+    parts.insert(1, f"Valutazione: {verdict} ({score}/100).")
+    return score, " ".join(parts)

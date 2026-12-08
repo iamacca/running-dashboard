@@ -123,12 +123,13 @@ function renderOverview() {
   const sumKm = (from) => acts.filter((a) => new Date(a.start_time) >= from).reduce((s, a) => s + (a.distance_m || 0), 0) / 1000;
   const load = loadSeries(); const last = load.at(-1) || { ctl: 0, atl: 0, tsb: 0 };
   const nextRace = state.races.find((r) => new Date(r.race_date) >= new Date(isoDay(now)));
-  const recent = acts.filter((a) => a.effectiveness_score != null).slice(0, 10);
+  const recent = all.filter((a) => a.effectiveness_score != null).slice(0, 10);
   const avgScore = recent.length ? Math.round(recent.reduce((s, a) => s + a.effectiveness_score, 0) / recent.length) : null;
   const tsbLabel = last.tsb > 5 ? "fresco" : last.tsb < -20 ? "affaticato" : "in equilibrio";
 
   const hours = (list, from) => list.filter((a) => new Date(a.start_time) >= from).reduce((s, a) => s + (a.duration_s || 0), 0);
   const others = all.filter((a) => !isRun(a));
+  renderAgenda();
   $("#tiles").innerHTML = [
     ["Km", `${sumKm(wk).toFixed(1)} / ${sumKm(monthStart).toFixed(1)}`, `settimana ${isoWeek(now)} / ${now.toLocaleDateString("it-IT", { month: "long" })}`],
     ["Ore di corsa nel mese", fmtHours(hours(acts, monthStart)), `+ ${fmtHours(hours(others, monthStart))} altri sport`],
@@ -213,6 +214,35 @@ function renderOverview() {
   $("#records").innerHTML = "<tr><th>Record</th><th>Valore</th><th>Data</th></tr>" + rows.map(([l, v, a]) => `<tr><td>${l}</td><td>${v || "–"}</td><td>${a ? fmtDate(a.start_time) : "–"}</td></tr>`).join("");
 }
 
+// ---------- oggi / domani ----------
+function renderAgenda() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = [0, 1].map((i) => { const d = new Date(today); d.setDate(d.getDate() + i); return d; });
+  const sched = state.settings?.weekly_schedule || {};
+  const dayKey = (d) => WEEK_DAYS[(d.getDay() + 6) % 7][0];
+  const sportName = (v) => (SPORTS.find(([k]) => k === v) || [v, v])[1];
+  $("#agenda").innerHTML = days.map((d, i) => {
+    const iso = isoDay(new Date(d.getTime() - d.getTimezoneOffset() * 6e4));
+    const plan = state.planned.filter((w) => w.day === iso);
+    const done = state.activities.filter((a) => { const t = new Date(a.start_time); t.setHours(0, 0, 0, 0); return t.getTime() === d.getTime(); });
+    const acts = (sched[dayKey(d)]?.acts || []);
+    const extra = acts.filter((a) => !["road", "trail", "long", "run", "club"].includes(a)).map(sportName);
+    const runPlan = plan.filter((w) => w.workout_type !== "rest");
+    const lines = [];
+    for (const w of runPlan) {
+      const target = [w.target_distance_km && `${w.target_distance_km} km`, w.target_duration_min && `${w.target_duration_min} min`, w.target_pace, w.target_hr_zone].filter(Boolean).join(" · ");
+      lines.push(`<div class="agenda-item"><span class="tag">Corsa · ${TYPE_LABELS[w.workout_type] || w.workout_type}</span> <strong>${esc(w.title)}</strong>${target ? `<div class="muted">${esc(target)}</div>` : ""}</div>`);
+    }
+    for (const x of extra) lines.push(`<div class="agenda-item"><span class="tag">${esc(x)}</span> <span class="muted">dalla settimana tipo</span></div>`);
+    if (!runPlan.length && !extra.length) {
+      const rest = plan.find((w) => w.workout_type === "rest");
+      lines.push(`<div class="agenda-item muted">${rest ? esc(rest.title) : acts.length ? acts.map(sportName).join(" + ") : "Riposo"}</div>`);
+    }
+    const doneLine = done.length ? `<div class="agenda-done">✓ Fatto: ${done.map((a) => `${sportLabel(a)} ${isRun(a) ? `${((a.distance_m || 0) / 1000).toFixed(1)} km` : fmtHours(a.duration_s || 0)}`).join(", ")}</div>` : "";
+    return `<div class="card agenda-day"><div class="label">${i ? "Domani" : "Oggi"} · ${d.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "short" })}</div>${lines.join("")}${doneLine}</div>`;
+  }).join("");
+}
+
 // ---------- allenamenti ----------
 function scoreBadge(s) {
   if (s == null) return "";
@@ -245,8 +275,10 @@ function renderWorkouts() {
     <div class="card workout">
       <div class="head">
         <div><h2>${esc(a.name || sportLabel(a))}</h2><span class="muted">${when(a)}</span> <span class="tag">${sportLabel(a)}</span></div>
+        ${scoreBadge(a.effectiveness_score)}
       </div>
       <div class="stats">${fmtHours(a.duration_s || 0)}${a.distance_m ? ` · ${a.distance_m >= 1000 ? `${(a.distance_m / 1000).toFixed(2)} km` : `${Math.round(a.distance_m)} m`}` : ""}${a.avg_hr ? ` · FC ${Math.round(a.avg_hr)}` : ""}${a.trimp ? ` · carico ${Math.round(a.trimp)}` : ""}</div>
+      ${a.effectiveness_text ? `<p>${esc(a.effectiveness_text)}</p>` : ""}
     </div>`).join("");
 }
 $("#workout-filter").addEventListener("change", renderWorkouts);
@@ -348,7 +380,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
 
 // ---------- settimana tipo ----------
 const WEEK_DAYS = [["mon", "Lunedì"], ["tue", "Martedì"], ["wed", "Mercoledì"], ["thu", "Giovedì"], ["fri", "Venerdì"], ["sat", "Sabato"], ["sun", "Domenica"]];
-const SPORTS = [["road", "Corsa su strada"], ["trail", "Trail"], ["crossfit", "CrossFit"], ["swim", "Nuoto"]];
+const SPORTS = [["road", "Corsa su strada"], ["trail", "Trail"], ["long", "Lungo corsa"], ["crossfit", "CrossFit"], ["swim", "Nuoto"]];
 const sportSelect = (d, value = "") => `<span class="sport-pick"><select name="${d}_sport"><option value="">Riposo</option>${SPORTS.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`).join("")}</select><button type="button" class="ghost small" data-remove title="Togli">×</button></span>`;
 function renderWeek() {
   const w = state.settings?.weekly_schedule || {};
@@ -356,7 +388,7 @@ function renderWeek() {
     const acts = (w[d]?.acts || []).filter((a) => SPORTS.some(([v]) => v === a));
     return `<div class="week-row"><div class="day-name">${label}</div>
       <div class="sports" data-day="${d}">${(acts.length ? acts : [""]).map((a) => sportSelect(d, a)).join("")}<button type="button" class="ghost small" data-add="${d}">+ sport</button></div>
-      <input class="note" name="${d}_note" placeholder="Note: es. lungo, running club, orario" value="${esc(w[d]?.note || "")}">
+      <input class="note" name="${d}_note" placeholder="Note: es. running club, orario, terreno del lungo" value="${esc(w[d]?.note || "")}">
     </div>`;
   }).join("");
 }
