@@ -210,12 +210,13 @@ function renderRaces() {
     <div class="card">
       <div class="row">
         <div><h2>${esc(r.name)} <span class="tag">Priorità ${r.priority}</span></h2>
-          <span class="muted">${fmtDate(r.race_date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${r.distance_km} km${r.location ? ` · ${esc(r.location)}` : ""}</span></div>
+          <span class="muted">${fmtDate(r.race_date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${r.terrain === "trail" ? "Trail" : "Strada"} · ${r.distance_km} km${r.elevation_gain_m ? ` · ${r.elevation_gain_m} m D+` : ""}${r.location ? ` · ${esc(r.location)}` : ""}</span></div>
         ${future ? `<div class="countdown">${Math.ceil((new Date(r.race_date) - new Date(today)) / 864e5)} gg</div>` : ""}
       </div>
-      <p>${r.goal_time_s ? `Obiettivo ${fmtDur(r.goal_time_s)} (${fmtPace(r.goal_time_s / r.distance_km)})` : ""}${r.result_time_s ? ` · Risultato ${fmtDur(r.result_time_s)}` : ""}</p>
+      <p>${r.goal_time_s ? `Obiettivo ${fmtDur(r.goal_time_s)}${r.terrain === "trail" ? "" : ` (${fmtPace(r.goal_time_s / r.distance_km)})`}` : ""}${r.result_time_s ? ` · Risultato ${fmtDur(r.result_time_s)}` : ""}</p>
       ${r.notes ? `<p class="muted">${esc(r.notes)}</p>` : ""}
       ${r.url && /^https?:\/\//.test(r.url) ? `<p><a href="${esc(r.url)}" target="_blank" rel="noopener">Sito della gara</a></p>` : ""}
+      <button class="btn small" data-edit="${r.id}">Modifica</button>
       <button class="btn small" data-del="${r.id}">Elimina</button>
     </div>`;
   $("#race-list").innerHTML = `<h2>In programma</h2>${up.map((r) => card(r, true)).join("") || '<p class="muted">Nessuna gara in programma.</p>'}<h2>Passate</h2>${past.map((r) => card(r, false)).join("") || '<p class="muted">Nessuna.</p>'}`;
@@ -225,15 +226,34 @@ function renderRaces() {
     if (error) return alert(error.message);
     state.races = state.races.filter((r) => r.id !== b.dataset.del); renderRaces(); renderOverview();
   }));
+  document.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
+    const r = state.races.find((x) => x.id === b.dataset.edit); const f = $("#race-form");
+    if (!r) return;
+    f.elements.namedItem("name").value = r.name; f.race_date.value = r.race_date; f.terrain.value = r.terrain || "road";
+    f.distance_km.value = r.distance_km; f.elevation_gain_m.value = r.elevation_gain_m ?? "";
+    f.location.value = r.location || ""; f.priority.value = r.priority;
+    f.goal.value = r.goal_time_s ? fmtHms(r.goal_time_s) : ""; f.url.value = r.url || ""; f.notes.value = r.notes || "";
+    f.dataset.editId = r.id; f.querySelector("button[type=submit]").textContent = "Aggiorna gara";
+    f.scrollIntoView({ behavior: "smooth" });
+  }));
+}
+
+function fmtHms(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60);
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 $("#race-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
-  const row = { name: f.get("name"), race_date: f.get("race_date"), distance_km: +f.get("distance_km"), location: f.get("location") || null, priority: f.get("priority"), goal_time_s: parseDur(f.get("goal")), url: f.get("url") || null, notes: f.get("notes") || null };
-  const { data, error } = await sb.from("races").insert(row).select().single();
+  const row = { name: f.get("name"), race_date: f.get("race_date"), distance_km: +f.get("distance_km"), terrain: f.get("terrain"), elevation_gain_m: f.get("elevation_gain_m") === "" ? null : +f.get("elevation_gain_m"), location: f.get("location") || null, priority: f.get("priority"), goal_time_s: parseDur(f.get("goal")), url: f.get("url") || null, notes: f.get("notes") || null };
+  const editId = e.target.dataset.editId;
+  const q = editId ? sb.from("races").update(row).eq("id", editId) : sb.from("races").insert(row);
+  const { data, error } = await q.select().single();
   if (error) return alert(error.message);
-  state.races.push(data); state.races.sort((a, b) => a.race_date.localeCompare(b.race_date));
+  state.races = state.races.filter((r) => r.id !== data.id).concat(data);
+  state.races.sort((a, b) => a.race_date.localeCompare(b.race_date));
+  delete e.target.dataset.editId; e.target.querySelector("button[type=submit]").textContent = "Salva gara";
   e.target.reset(); renderRaces(); renderOverview();
 });
 
@@ -266,11 +286,12 @@ function renderSettings() {
   const s = state.settings || {}; const f = $("#settings-form");
   f.hr_max.value = s.hr_max ?? ""; f.hr_rest.value = s.hr_rest ?? ""; f.lthr.value = s.lthr ?? "";
   f.threshold_pace.value = s.threshold_pace_s_per_km ? fmtPace(s.threshold_pace_s_per_km).replace("/km", "") : "";
+  f.utmb_index.value = s.utmb_index ?? ""; f.itra_score.value = s.itra_score ?? "";
 }
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target; const n = (v) => (v === "" ? null : +v);
-  const row = { id: 1, hr_max: n(f.hr_max.value), hr_rest: n(f.hr_rest.value), lthr: n(f.lthr.value), threshold_pace_s_per_km: parseDur(f.threshold_pace.value), updated_at: new Date().toISOString() };
+  const row = { id: 1, hr_max: n(f.hr_max.value), hr_rest: n(f.hr_rest.value), lthr: n(f.lthr.value), threshold_pace_s_per_km: parseDur(f.threshold_pace.value), utmb_index: n(f.utmb_index.value), itra_score: n(f.itra_score.value), updated_at: new Date().toISOString() };
   const { error } = await sb.from("athlete_settings").upsert(row);
   $("#settings-msg").textContent = error ? `Errore: ${error.message}` : "Salvato. Le analisi si aggiornano alla prossima sincronizzazione.";
 });

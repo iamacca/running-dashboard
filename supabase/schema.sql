@@ -21,6 +21,8 @@ create table if not exists athlete_settings (
   hr_rest int,               -- FC a riposo
   lthr int,                  -- FC di soglia (lattato)
   threshold_pace_s_per_km int, -- passo soglia in secondi/km
+  utmb_index int,            -- UTMB Index generale
+  itra_score int,            -- ITRA Performance Index
   updated_at timestamptz default now()
 );
 insert into athlete_settings (id) values (1) on conflict do nothing;
@@ -62,6 +64,8 @@ create table if not exists races (
   name text not null,
   race_date date not null,
   distance_km double precision not null,
+  elevation_gain_m int,                -- dislivello positivo
+  terrain text not null default 'road' check (terrain in ('road','trail')),
   location text,
   priority text not null default 'B' check (priority in ('A','B','C')),
   goal_time_s int,                     -- obiettivo in secondi
