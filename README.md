@@ -16,7 +16,7 @@ Garmin Personal API ──(GitHub Action ogni notte)──> analisi ──> Supa
 - `sync/`: script Python che scarica le corse da Garmin, calcola zone, carico (TRIMP),
   deriva cardiaca, tipo di seduta e scrive il paragrafo di efficacia.
 - `supabase/schema.sql`: tabelle e regole di sicurezza.
-- `plans/`: piani mensili in JSON, importati in automatico su Supabase quando vengono aggiunti.
+- `sync/month_summary.py` e `sync/import_plan.py`: riepilogo del mese per il coach e import del piano.
 
 ## Sicurezza
 
@@ -41,6 +41,20 @@ Garmin Personal API ──(GitHub Action ogni notte)──> analisi ──> Supa
    - Variables: `SUPABASE_URL`
 4. **Pages**: rendi il repo pubblico, poi Settings -> Pages -> Source: GitHub Actions.
 5. **Storico**: Actions -> Sync Garmin -> Run workflow con `days = 365`.
+
+## Piano mensile
+
+Riepiloghi e piani sono dati personali, quindi **non stanno in questo repo pubblico** ma nel
+repo privato `running-dashboard-coach`, che usa il codice di questo repo:
+
+1. Il 1° del mese, alle 6:00 italiane, una Action del repo privato esegue `month_summary.py`
+   e salva `inbox/YYYY-MM.json` (solo dati Garmin, nessun nome di attività né luogo).
+2. Poco dopo un'attività programmata di Claude legge il riepilogo e le istruzioni del coach
+   (`COACH.md` nel repo privato) e scrive `plans/YYYY-MM.json`.
+3. Una Action del repo privato importa il piano su Supabase e compare nella scheda Piano.
+
+Segreti del repo privato: `SUPABASE_SERVICE_KEY` (secret) e `SUPABASE_URL` (variable),
+gli stessi di questo repo.
 
 ## Paragrafo di efficacia
 
