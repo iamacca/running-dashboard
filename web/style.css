@@ -78,11 +78,10 @@ canvas { max-height: 280px; }
 @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } .plan-item { grid-template-columns: 1fr; } }
 
 .week-grid { display: grid; gap: 10px; margin-bottom: 12px; }
-.week-row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: start; }
-.week-row .day-name { font-weight: 600; padding-top: 4px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { flex-direction: row; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; background: var(--bg); color: var(--text-primary); border: 1px solid var(--border); cursor: pointer; font-size: 13px; }
-.chip input { margin: 0; }
-.chip:has(input:checked) { outline: 2px solid var(--text-secondary); }
+.week-row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; }
+.week-row .day-name { font-weight: 600; }
+.sports { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sport-pick { display: inline-flex; align-items: center; gap: 2px; }
+.sport-pick select { width: auto; min-width: 150px; }
 .week-row .note { grid-column: 2; }
 @media (max-width: 600px) { .week-row { grid-template-columns: 1fr; } .week-row .note { grid-column: 1; } }
