@@ -26,11 +26,11 @@ class GarminPersonalAPI:
         self.client = GarminPersonalApiClient(token.access_token)
 
     def activities(self, start: date, end: date) -> list[dict]:
-        """Tutte le attività di corsa tra start e end (inclusi)."""
+        """Tutte le attività (di ogni sport) tra start e end (inclusi)."""
         out, offset = [], 0
         while True:
             page = self.client.search_activities(
-                start=offset, limit=PAGE, start_date=start, end_date=end, activity_type="running"
+                start=offset, limit=PAGE, start_date=start, end_date=end
             ) or []
             out.extend(page)
             if len(page) < PAGE:
