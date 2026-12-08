@@ -99,3 +99,14 @@ canvas { max-height: 280px; }
 .agenda-day .label { font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; text-transform: capitalize; }
 .agenda-item { margin: 4px 0; }
 .agenda-done { margin-top: 8px; color: var(--good); font-size: 14px; }
+
+.week-nav { display: flex; gap: 4px; }
+.week-summary { display: flex; flex-wrap: wrap; gap: 16px; margin: 4px 0 10px; font-size: 14px; color: var(--text-secondary); }
+.week-summary strong { color: var(--text-primary); font-size: 18px; }
+.vs-table td { vertical-align: top; }
+.vs-table td:first-child { white-space: nowrap; font-weight: 600; text-transform: capitalize; width: 90px; }
+.vs-table .today td { background: var(--bg); }
+.vs-ok { color: var(--good); font-weight: 600; } .vs-miss { color: var(--critical); font-weight: 600; }
+.vs-diff { color: var(--warning); font-weight: 600; } .vs-na { color: var(--text-secondary); }
+.prediction { margin: 6px 0; }
+.prediction strong { font-size: 18px; }
