@@ -142,6 +142,7 @@ grant execute on function is_owner() to authenticated;
 
 -- Spostare le sedute dalla dashboard: funzione move_planned_workout,
 -- vedi supabase/migrations/2026-12-08_move_workouts.sql (eseguilo dopo questo file).
+-- Percorsi consigliati: tabella route_keys, vedi supabase/migrations/2026-12-08_route_keys.sql.
 
 -- >>> Sostituisci con la tua email ed esegui:
 -- insert into app_owner (email) values ('la-tua-email@esempio.it');

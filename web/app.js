@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { initRoutes } from "./routes.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (s) => document.querySelector(s);
@@ -58,6 +59,7 @@ async function showApp() {
   $("#app").classList.remove("hidden");
   await loadAll();
   renderAll();
+  initRoutes(sb, state);
 }
 
 async function loadAll() {
