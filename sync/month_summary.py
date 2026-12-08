@@ -110,6 +110,9 @@ def build_summary(month: str, activities: list[dict], races: list[dict], setting
             "km_planned": _r(sum(w.get("target_distance_km") or 0 for w in runs_planned)),
             "missed": [{"day": w["day"], "type": w["workout_type"], "title": w.get("title")}
                        for w in runs_planned if not w.get("completed_activity_id") and _d(w["day"]) < as_of],
+            # Sedute spostate da Andrea dalla dashboard: il coach le lascia nel giorno nuovo.
+            "moved": [{"from": w["original_day"], "to": w["day"], "type": w["workout_type"], "title": w.get("title")}
+                      for w in runs_planned if w.get("original_day") and w["original_day"] != w["day"]],
         }
 
     horizon = last + timedelta(days=200)

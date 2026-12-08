@@ -28,7 +28,11 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garm
     races = db.select("races", {"order": "race_date.asc"})
     race_dates = {date.fromisoformat(r["race_date"]) for r in races}
     planned = db.select("planned_workouts", {"select": "*"})
-    planned_by_day = {p["day"]: p for p in planned}
+    # Un giorno può avere più voci (es. CrossFit "rest" + una corsa spostata lì):
+    # per collegare le corse conta la seduta di corsa non ancora fatta.
+    planned_by_day: dict[str, dict] = {}
+    for p in sorted(planned, key=lambda p: (p.get("workout_type") != "rest", not p.get("completed_activity_id"))):
+        planned_by_day[p["day"]] = p
 
     daily = {}
     for h in history:
