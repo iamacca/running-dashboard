@@ -298,20 +298,33 @@ $("#settings-form").addEventListener("submit", async (e) => {
 
 // ---------- settimana tipo ----------
 const WEEK_DAYS = [["mon", "Lunedì"], ["tue", "Martedì"], ["wed", "Mercoledì"], ["thu", "Giovedì"], ["fri", "Venerdì"], ["sat", "Sabato"], ["sun", "Domenica"]];
-const WEEK_ACTS = [["run", "Corsa"], ["long", "Lungo"], ["club", "Running club"], ["crossfit", "CrossFit"], ["gym", "Palestra"], ["swim", "Nuoto"], ["bike", "Bici"], ["rest", "Riposo"]];
+const SPORTS = [["road", "Corsa su strada"], ["trail", "Trail"], ["crossfit", "CrossFit"], ["swim", "Nuoto"]];
+const sportSelect = (d, value = "") => `<span class="sport-pick"><select name="${d}_sport"><option value="">Riposo</option>${SPORTS.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`).join("")}</select><button type="button" class="ghost small" data-remove title="Togli">×</button></span>`;
 function renderWeek() {
   const w = state.settings?.weekly_schedule || {};
-  $("#week-grid").innerHTML = WEEK_DAYS.map(([d, label]) => `
-    <div class="week-row"><div class="day-name">${label}</div>
-      <div class="chips">${WEEK_ACTS.map(([a, al]) => `<label class="chip"><input type="checkbox" name="${d}" value="${a}" ${(w[d]?.acts || []).includes(a) ? "checked" : ""}>${al}</label>`).join("")}</div>
-      <input class="note" name="${d}_note" placeholder="Note (es. orario, durata, intensità)" value="${esc(w[d]?.note || "")}">
-    </div>`).join("");
+  $("#week-grid").innerHTML = WEEK_DAYS.map(([d, label]) => {
+    const acts = (w[d]?.acts || []).filter((a) => SPORTS.some(([v]) => v === a));
+    return `<div class="week-row"><div class="day-name">${label}</div>
+      <div class="sports" data-day="${d}">${(acts.length ? acts : [""]).map((a) => sportSelect(d, a)).join("")}<button type="button" class="ghost small" data-add="${d}">+ sport</button></div>
+      <input class="note" name="${d}_note" placeholder="Note: es. lungo, running club, orario" value="${esc(w[d]?.note || "")}">
+    </div>`;
+  }).join("");
 }
+$("#week-grid").addEventListener("click", (e) => {
+  const add = e.target.closest("[data-add]");
+  if (add) { add.insertAdjacentHTML("beforebegin", sportSelect(add.dataset.add)); return; }
+  const rm = e.target.closest("[data-remove]");
+  if (rm) {
+    const box = rm.closest(".sports");
+    if (box.querySelectorAll(".sport-pick").length > 1) rm.parentElement.remove(); else box.querySelector("select").value = "";
+  }
+});
 $("#week-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target; const sched = {};
   for (const [d] of WEEK_DAYS) {
-    sched[d] = { acts: [...f.querySelectorAll(`input[name=${d}]:checked`)].map((i) => i.value), note: f.elements[`${d}_note`].value.trim() };
+    const acts = [...new Set([...f.querySelectorAll(`select[name=${d}_sport]`)].map((s) => s.value).filter(Boolean))];
+    sched[d] = { acts, note: f.elements[`${d}_note`].value.trim() };
   }
   const { error } = await sb.from("athlete_settings").upsert({ id: 1, weekly_schedule: sched, updated_at: new Date().toISOString() });
   if (!error) state.settings = { ...(state.settings || {}), weekly_schedule: sched };
