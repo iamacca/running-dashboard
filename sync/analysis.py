@@ -152,8 +152,10 @@ def classify(a: dict, zones: list[float], laps: list[dict], race_dates: set[date
             return "intervals"
     elif lap_variability(laps) > (0.2 if hilly else 0.12) and high > 0.1:
         return "intervals"
-    # Medio/soglia: in collina la FC sale sulle salite, quindi serve più tempo in Z3+.
-    if high + mid > (0.55 if hilly else 0.4) and dur_min < 80 and (te_ae is None or te_ae >= 3.0):
+    # Medio/soglia solo con vero lavoro in Z4-Z5: una corsa facile passata in Z3 è "zona grigia"
+    # (Uphill Athlete), resta facile/lungo e l'efficacia dice di rallentare. In collina serve più Z4+.
+    if high >= (0.25 if hilly else 0.15) and high + mid > (0.55 if hilly else 0.4) and dur_min < 80 \
+            and (te_ae is None or te_ae >= 3.0):
         return "tempo"
     if dur_min >= 80 or (a.get("distance_m") or 0) >= 16000:
         return "long"
@@ -210,7 +212,9 @@ def effectiveness(a: dict, wtype: str, zones: list[float], decoup: float | None,
                 parts.append(f"{low:.0%} del tempo in Z1-Z2 (obiettivo {lo:.0%}): appena sopra l'intensità ideale, la prossima volta rallenta un filo.")
             else:
                 score -= 20
-                parts.append(f"Solo {low:.0%} del tempo in Z1-Z2 (obiettivo almeno {lo:.0%}): troppo veloce per una {label}. Rischi di accumulare fatica senza guadagnare base aerobica.")
+                parts.append(f"Solo {low:.0%} del tempo in Z1-Z2 (obiettivo almeno {lo:.0%}): facile troppo intenso. "
+                             f"Sei rimasto nella zona grigia (Z3), troppo forte per costruire base aerobica e troppo piano "
+                             f"per allenare la soglia: accumuli fatica senza un guadagno chiaro. Rallenta fino a restare sotto la Z3.")
         if "mid_high" in exp:
             if mid + high >= exp["mid_high"][0]:
                 score += 15
