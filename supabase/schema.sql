@@ -23,6 +23,7 @@ create table if not exists athlete_settings (
   threshold_pace_s_per_km int, -- passo soglia in secondi/km
   utmb_index int,            -- UTMB Index generale
   itra_score int,            -- ITRA Performance Index
+  capacities jsonb,          -- capacità attuali e gap per obiettivo (sync/goals.py)
   weekly_schedule jsonb,     -- settimana tipo: {"mon": {"acts": ["crossfit"], "note": ""}, ...}; acts: road, trail, crossfit, swim
   updated_at timestamptz default now()
 );
@@ -52,6 +53,8 @@ create table if not exists activities (
   decoupling_pct double precision,     -- deriva cardiaca seconda vs prima metà
   effectiveness_score int,             -- 0-100
   effectiveness_text text,             -- paragrafo in italiano
+  goal_score int,                      -- valore per gli obiettivi 0-100 (sync/goals.py)
+  goal_breakdown jsonb,                -- dettaglio per obiettivo A/B e paragrafo
   planned_workout_id uuid,
   laps jsonb,
   raw jsonb,
@@ -63,12 +66,15 @@ create index if not exists activities_start_idx on activities (start_time desc);
 create table if not exists races (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  race_date date not null,
-  distance_km double precision not null,
+  kind text not null default 'race' check (kind in ('race','time','capacity')),  -- gara o obiettivo personale
+  race_date date,                      -- per gli obiettivi personali: "entro il", facoltativo
+  distance_km double precision,
+  capacity_key text,                   -- obiettivi di capacità: base, threshold, vo2, durability, climb
+  target_value double precision,
   elevation_gain_m int,                -- dislivello positivo
   terrain text not null default 'road' check (terrain in ('road','trail')),
   location text,
-  priority text not null default 'B' check (priority in ('A','B','C')),
+  priority text not null default 'B' check (priority in ('A','B','C')),  -- A stagionale, B importante, C generico
   goal_time_s int,                     -- obiettivo in secondi
   result_time_s int,                   -- risultato a gara fatta
   notes text,
