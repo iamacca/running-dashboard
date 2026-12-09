@@ -280,3 +280,9 @@ canvas { max-height: 280px; }
 .small-note { margin-top: 8px; font-size: 12px; }
 .tier-tag-A { background: var(--accent); color: var(--on-accent); }
 .card.goal-a { box-shadow: inset 0 0 0 2px var(--accent); }
+.garmin-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 12px 0 4px; }
+.gp { background: var(--surface-2); border-radius: 16px; padding: 12px 14px; }
+.gp .label { color: var(--text-secondary); font: 600 11px var(--body); letter-spacing: .1em; text-transform: uppercase; }
+.gp .value { font-family: var(--display); font-weight: 800; font-size: 34px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.gp .sub { color: var(--text-secondary); font-size: 12px; }
+.gp-note { grid-column: 1 / -1; margin: 0; }
