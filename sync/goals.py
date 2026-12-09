@@ -417,8 +417,65 @@ def score_activity(a: dict, goals: list[dict], history: list[dict], zones, exec_
     return score, detail
 
 
-def snapshot(goals: list[dict], history: list[dict], day: date, hr: dict) -> dict:
-    """Capacità di oggi e gap per gli obiettivi A e B, per la dashboard e il coach."""
+def _candidates(req_long: float, climb_goal: bool) -> list[tuple[str, str, dict, list[float] | None, str | None]]:
+    """Sedute tipo da confrontare per domani: (chiave, titolo, attività finta, zone in s, tipo)."""
+    m = 60
+    lk = max(12.0, round(req_long * 0.85))
+    dplus = round(lk * 25) if climb_goal else 100
+    km = max(8.0, round(lk - dplus / 100))
+    return [
+        ("easy", "Facile 60' in Z1-Z2", {"sport": "running", "distance_m": 9000, "duration_s": 60 * m, "elevation_gain_m": 60},
+         [20 * m, 40 * m, 0, 0, 0], "easy"),
+        ("long", f"Lungo {km:.0f} km" + (f" con {dplus} m D+" if climb_goal else ""),
+         {"sport": "trail_running" if climb_goal else "running", "distance_m": km * 1000,
+          "duration_s": lk * 7.5 * m, "elevation_gain_m": dplus}, [lk * 2 * m, lk * 5 * m, lk * 0.4 * m, 0, 0], "long"),
+        ("hill", "Salita facile, 800 m D+", {"sport": "trail_running", "distance_m": 12000, "duration_s": 120 * m,
+                                            "elevation_gain_m": 800}, [30 * m, 80 * m, 10 * m, 0, 0], "easy"),
+        ("tempo", "Medio: 3 × 10' in Z4", {"sport": "running", "distance_m": 11000, "duration_s": 65 * m, "elevation_gain_m": 50},
+         [15 * m, 15 * m, 5 * m, 30 * m, 0], "tempo"),
+        ("intervals", "Ripetute: 6 × 3' in Z5", {"sport": "running", "distance_m": 10000, "duration_s": 60 * m, "elevation_gain_m": 40},
+         [20 * m, 15 * m, 4 * m, 6 * m, 15 * m], "intervals"),
+        ("strength", "Forza / CrossFit", {"sport": "strength_training", "duration_s": 60 * m}, None, None),
+    ]
+
+
+def suggestions(goals: list[dict], history: list[dict], day: date, hr: dict, ctl: float, atl: float) -> list[dict]:
+    """Valore atteso di alcune sedute tipo per `day`, dalla più utile. Esecuzione ipotizzata buona (85)."""
+    act = active_goals(goals, day)
+    ref = (act["A"] or act["B"] or act["C"] or [None])[0]
+    if not ref:
+        return []
+    current = capacities(history, day, hr.get("hr_max"), hr.get("hr_rest"), hr.get("lthr"))
+    req = demand(ref, current)["required"]
+    hard_types = ("long", "tempo", "intervals", "race")
+    last_hard = max((_day(h) for h in history if h.get("workout_type") in hard_types and _day(h) < day), default=None)
+    recent_hard = last_hard is not None and (day - last_hard).days <= 2
+    out = []
+    for key, title, a, zones, wtype in _candidates(req.get("durability", 25), "climb" in req):
+        a = {**a, "id": key, "start_time": day.isoformat()}
+        per = {t: [v for g in gs for v in [goal_value(a, g, current, zones, 85, wtype, ctl, atl)] if v]
+               for t, gs in act.items()}
+        sc = combine(per)
+        if sc is None:
+            continue
+        top = next((g["top"] for t in "AB" for g in per[t]), [])
+        timing = list(next((g["timing"] for t in "AB" for g in per[t] if g["timing"]), []))
+        if recent_hard and wtype in hard_types:
+            # Due sedute dure di fila: meglio alternare (polarizzato, Uphill Athlete).
+            sc = round(sc * 0.75)
+            timing.append("hai già fatto una seduta dura negli ultimi 2 giorni")
+        out.append({"key": key, "title": title, "score": sc, "trains": top, "timing": timing})
+    out.sort(key=lambda x: -x["score"])
+    tsb = ctl - atl
+    if ctl > 0 and tsb < -25:
+        out.insert(0, {"key": "rest", "title": "Riposo o recupero 30'", "score": None, "trains": [],
+                       "timing": ["sei molto affaticato: prima recupera"]})
+    return out
+
+
+def snapshot(goals: list[dict], history: list[dict], day: date, hr: dict,
+             ctl: float = 0.0, atl: float = 0.0) -> dict:
+    """Capacità di oggi, gap per gli obiettivi A e B e sedute consigliate per domani."""
     current = capacities(history, day + timedelta(days=1), hr.get("hr_max"), hr.get("hr_rest"), hr.get("lthr"))
     act = active_goals(goals, day)
     out_goals = []
@@ -432,6 +489,8 @@ def snapshot(goals: list[dict], history: list[dict], day: date, hr: dict) -> dic
                               "required": {c: round(v, 1) for c, v in d["required"].items()},
                               "gaps": {c: round(v, 2) for c, v in gp.items()},
                               "focus": sorted(u, key=u.get, reverse=True)[:2]})
+    tomorrow = day + timedelta(days=1)
     return {"as_of": day.isoformat(),
             "values": {c: (round(v, 1) if v is not None else None) for c, v in current.items()},
-            "goals": out_goals}
+            "goals": out_goals,
+            "tomorrow": {"day": tomorrow.isoformat(), "options": suggestions(goals, history, tomorrow, hr, ctl, atl)}}

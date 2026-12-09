@@ -65,7 +65,7 @@ async function showApp() {
 async function loadAll() {
   const since = new Date(); since.setFullYear(since.getFullYear() - 2);
   const [a, r, p, w, s] = await Promise.all([
-    sb.from("activities").select("id,start_time,name,sport,distance_m,duration_s,elevation_gain_m,avg_hr,max_hr,avg_cadence,avg_pace_s_per_km,vo2max,workout_type,trimp,hr_zone_s,decoupling_pct,effectiveness_score,effectiveness_text,planned_workout_id").gte("start_time", since.toISOString()).order("start_time", { ascending: false }),
+    sb.from("activities").select("id,start_time,name,sport,distance_m,duration_s,elevation_gain_m,avg_hr,max_hr,avg_cadence,avg_pace_s_per_km,vo2max,workout_type,trimp,hr_zone_s,decoupling_pct,effectiveness_score,effectiveness_text,goal_score,goal_breakdown,planned_workout_id").gte("start_time", since.toISOString()).order("start_time", { ascending: false }),
     sb.from("races").select("*").order("race_date"),
     sb.from("training_plans").select("*").order("month", { ascending: false }),
     sb.from("planned_workouts").select("*").order("day"),
@@ -79,7 +79,7 @@ async function loadAll() {
   state.settings = s.data;
 }
 
-function renderAll() { renderOverview(); renderWorkouts(); renderRaces(); renderPlan(); renderPlanVsDone(); renderSettings(); renderWeek(); }
+function renderAll() { renderOverview(); renderGoals(); renderWorkouts(); renderRaces(); renderPlan(); renderPlanVsDone(); renderSettings(); renderWeek(); }
 
 // ---------- tabs ----------
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
@@ -126,9 +126,9 @@ function renderOverview() {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const sumKm = (from) => acts.filter((a) => new Date(a.start_time) >= from).reduce((s, a) => s + (a.distance_m || 0), 0) / 1000;
   const load = loadSeries(); const last = load.at(-1) || { ctl: 0, atl: 0, tsb: 0 };
-  const nextRace = state.races.find((r) => new Date(r.race_date) >= new Date(isoDay(now)));
-  const recent = all.filter((a) => a.effectiveness_score != null).slice(0, 10);
-  const avgScore = recent.length ? Math.round(recent.reduce((s, a) => s + a.effectiveness_score, 0) / recent.length) : null;
+  const nextRace = state.races.find((r) => (r.kind || "race") === "race" && r.race_date && new Date(r.race_date) >= new Date(isoDay(now)));
+  const recent = all.filter((a) => valueOf(a) != null).slice(0, 10);
+  const avgScore = recent.length ? Math.round(recent.reduce((s, a) => s + valueOf(a), 0) / recent.length) : null;
   const tsbLabel = last.tsb > 5 ? "fresco" : last.tsb < -20 ? "affaticato" : "in equilibrio";
 
   const hours = (list, from) => list.filter((a) => new Date(a.start_time) >= from).reduce((s, a) => s + (a.duration_s || 0), 0);
@@ -147,7 +147,7 @@ function renderOverview() {
     ["Altri sport", fmtHours(hours(others, monthStart)), "questo mese"],
     ["Fitness", last.ctl.toFixed(0), "carico medio 42 giorni"],
     ["Forma", `${last.tsb >= 0 ? "+" : ""}${last.tsb.toFixed(0)}`, tsbLabel],
-    ["Efficacia", avgScore != null ? `${avgScore}` : "–", "media ultimi 10"],
+    [hasGoalScore() ? "Valore" : "Efficacia", avgScore != null ? `${avgScore}` : "–", "media ultimi 10"],
     ["Prossima gara", nextRace ? `${Math.ceil((new Date(nextRace.race_date) - now) / 864e5)} gg` : "–", nextRace ? esc(nextRace.name) : "aggiungine una", "accent"],
   ].map(([l, v, s, c]) => `<div class="tile ${c || ""}"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join("");
 
@@ -226,6 +226,47 @@ function renderOverview() {
   $("#records").innerHTML = "<tr><th>Record</th><th>Valore</th><th>Data</th></tr>" + rows.map(([l, v, a]) => `<tr><td>${l}</td><td>${v || "–"}</td><td>${a ? fmtDate(a.start_time) : "–"}</td></tr>`).join("");
 }
 
+// ---------- obiettivi: capacità, gap e seduta con più valore ----------
+function renderGoals() {
+  const c = state.settings?.capacities;
+  const el = $("#goals-panel");
+  if (!c?.goals?.length) {
+    el.innerHTML = state.races.some((r) => !r.result_time_s) ? "" : `<div class="card"><h2>Imposta un obiettivo</h2><p class="muted">Lo score di ogni allenamento misura quanto ti avvicina ai tuoi obiettivi. Aggiungi una gara o un obiettivo personale (es. 5 km in 20') nella sezione Obiettivi.</p></div>`;
+    return;
+  }
+  const g = c.goals.find((x) => x.tier === "A") || c.goals[0];
+  const others = c.goals.filter((x) => x !== g);
+  const race = state.races.find((r) => r.id === g.id);
+  const days = race?.race_date ? Math.ceil((new Date(race.race_date) - new Date(isoDay(new Date()))) / 864e5) : null;
+  const caps = Object.keys(g.weights).filter((k) => g.weights[k] >= 0.03).sort((a, b) => g.weights[b] - g.weights[a]);
+  const rows = caps.map((k) => {
+    const cur = c.values?.[k], req = g.required?.[k], gap = g.gaps?.[k] ?? 0;
+    const pct = Math.round((1 - gap) * 100);
+    const focus = g.focus?.includes(k);
+    return `<div class="cap-row${focus ? " focus" : ""}">
+      <div class="cap-name">${CAP[k]?.[0] || k}${focus ? ' <span class="tag accent-tag">Priorità</span>' : ""}</div>
+      <div class="cap-val">${cur != null ? CAP[k][1](cur) : "n.d."}${req ? `<span class="muted"> / ${CAP[k][1](req)}</span>` : ""}</div>
+      <div class="cap-bar" role="img" aria-label="${CAP[k]?.[0] || k}: ${pct}% del livello richiesto"><span style="width:${pct}%"></span></div>
+    </div>`;
+  }).join("");
+  const opts = c.tomorrow?.options || [];
+  const when = c.tomorrow?.day ? fmtDate(`${c.tomorrow.day}T12:00:00`, { weekday: "long", day: "numeric", month: "short" }) : "";
+  const best = opts.filter((o) => o.score != null).slice(0, 4);
+  const rest = opts.find((o) => o.key === "rest");
+  el.innerHTML = `<div class="card goal-card">
+      <div class="row"><div><div class="kicker-s">${TIER[g.tier]} · le tue capacità</div><h2>${esc(g.name)}</h2></div>${days != null ? `<div class="countdown small">${days} gg</div>` : ""}</div>
+      <p class="muted">Barra piena = livello richiesto dall'obiettivo raggiunto. In evidenza le capacità su cui il tuo allenamento rende di più adesso.</p>
+      ${rows}
+      ${others.length ? `<div class="other-goals">${others.map((o) => `<span class="gchip tier-${o.tier}"><b>${esc(o.name)}</b>${(o.focus || []).map(capName).join(" e ")}</span>`).join("")}</div>` : ""}
+    </div>
+    <div class="card next-card">
+      <div class="kicker-s">Domani · ${when}</div><h2>La seduta con più valore</h2>
+      ${rest ? `<div class="next-rest">${esc(rest.title)}: ${esc(rest.timing[0])}.</div>` : ""}
+      ${best.map((o, i) => `<div class="next-opt${i === 0 && !rest ? " best" : ""}">${scoreRing(o.score, "Valore atteso", true)}<div><strong>${esc(o.title)}</strong><div class="muted">${o.trains.length ? `Allena ${o.trains.map(capName).join(" e ")}` : "Stimolo poco utile ora"}${o.timing.length ? ` · ${esc(o.timing.join(", "))}` : ""}</div></div></div>`).join("")}
+      <p class="muted small-note">Valore atteso con una buona esecuzione, calcolato stanotte.</p>
+    </div>`;
+}
+
 // ---------- oggi / domani ----------
 function renderAgenda() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -263,15 +304,33 @@ function zoneBar(z) {
   const t = z.reduce((a, b) => a + (b || 0), 0) || 1;
   return `<div class="zonebar" role="img" aria-label="${ZONES.map((n, i) => `${n} ${Math.round((z[i] / t) * 100)}%`).join(", ")}">${z.map((s, i) => s ? `<span style="flex:${s};background:${zoneColor(i)}" title="${ZONES[i]}: ${fmtDur(s)} (${Math.round((s / t) * 100)}%)"></span>` : "").join("")}</div>`;
 }
-function scoreRing(s) {
+function scoreRing(s, what = "Valore per i tuoi obiettivi", small = false) {
   if (s == null) return "";
   const cls = s >= 70 ? "good" : s >= 50 ? "ok" : "bad";
-  return `<div class="score ${cls}" style="--p:${s}" title="Efficacia ${s}/100" aria-label="Efficacia ${s} su 100"><b>${s}</b></div>`;
+  return `<div class="score ${cls}${small ? " small" : ""}" style="--p:${s}" title="${what} ${s}/100" aria-label="${what} ${s} su 100"><b>${s}</b></div>`;
+}
+// Score unico: valore per gli obiettivi (sync/goals.py); senza obiettivi resta l'efficacia di esecuzione.
+const valueOf = (a) => a.goal_score ?? a.effectiveness_score;
+const hasGoalScore = () => state.activities.some((a) => a.goal_score != null);
+const TIER = { A: "Stagionale", B: "Importante", C: "Generico" };
+const CAP = {
+  base: ["Base aerobica", (v) => fmtPace(60000 / v)],
+  threshold: ["Soglia", (v) => fmtPace(60000 / v)],
+  vo2: ["VO2max", (v) => Math.round(v)],
+  durability: ["Resistenza", (v) => `${Math.round(v)} km-sforzo`],
+  climb: ["Salita", (v) => `${Math.round(v)} m D+/sett.`],
+  descent: ["Discesa", (v) => `${Math.round(v)} m/sett.`],
+};
+const capName = (c) => c === "vo2" ? "VO2max" : (CAP[c] || [c])[0].toLowerCase();
+function goalChips(a) {
+  const g = a.goal_breakdown?.goals?.filter((x) => x.tier !== "C") || [];
+  if (!g.length) return "";
+  return `<div class="goal-chips">${g.map((x) => `<span class="gchip tier-${x.tier}"><b>${esc(x.name)}</b>${x.score}</span>`).join("")}${a.effectiveness_score != null ? `<span class="gchip exec">Esecuzione<b>${a.effectiveness_score}</b></span>` : ""}</div>`;
 }
 const zoneLegend = () => `<div class="zonelegend">${ZONES.map((n, i) => `<span><i style="background:${zoneColor(i)}"></i>${n}</span>`).join("")}</div>`;
 // Fasce dello score di efficacia: le stesse di sync/analysis.py (verdetto nel testo dell'analisi)
-const SCORE_BANDS = [["good", "85–100", "Molto efficace", "ha centrato in pieno lo scopo della seduta"], ["good", "70–84", "Efficace", "fatta bene, con qualche dettaglio da migliorare"], ["ok", "50–69", "Poco efficace", "lo stimolo c'è stato ma fuori bersaglio (zone, passo o fatica)"], ["bad", "0–49", "Da rivedere", "non ha prodotto l'effetto voluto: troppo forte, troppo piano o in un momento di troppa fatica"]];
-const scoreLegend = () => `<div class="score-legend"><div class="score-legend-title">Score di efficacia</div><p class="muted">Quanto ogni allenamento ha centrato il suo scopo: zone di FC rispetto al tipo di seduta, tenuta cardiaca, confronto con il piano e fatica accumulata.</p>
+const SCORE_BANDS = [["good", "85–100", "Molto utile", "ti ha avvicinato all'obiettivo dove serve di più, ed eseguita bene"], ["good", "70–84", "Utile", "stimolo giusto, con qualcosa da migliorare nell'esecuzione o nel momento"], ["ok", "50–69", "Utilità parziale", "stimolo utile solo in parte per i tuoi obiettivi, o eseguito fuori bersaglio"], ["bad", "0–49", "Poco utile", "non allena ciò che ti serve ora, oppure troppo forte o nel momento sbagliato"]];
+const scoreLegend = () => `<div class="score-legend"><div class="score-legend-title">Score: valore per i tuoi obiettivi</div><p class="muted">Quanto ogni allenamento ti ha avvicinato ai tuoi obiettivi: <strong>utilità</strong> dello stimolo per le capacità che ti mancano × <strong>esecuzione</strong> (zone, tenuta cardiaca, piano) × <strong>tempismo</strong> (fatica, vicinanza alla gara). Pesa per il 60% l'obiettivo stagionale e per il 40% gli importanti. Senza obiettivi mostra solo l'esecuzione.</p>
   <div class="score-bands">${SCORE_BANDS.map(([c, r, n, d]) => `<div class="score-band ${c}"><span class="range">${r}</span><span><strong>${n}</strong><span class="d">${d}</span></span></div>`).join("")}</div></div>`;
 
 function renderWorkouts() {
@@ -280,7 +339,7 @@ function renderWorkouts() {
   const list = state.activities.filter((a) => filter === "all" || (filter === "run") === isRun(a)).slice(0, 150);
   const when = (a) => fmtDate(a.start_time, { weekday: "long", day: "numeric", month: "long" });
   const kpi = (v, l, hero) => `<div class="kpi"><div class="v ${hero ? "hero-v" : ""}">${v}</div><div class="l">${l}</div></div>`;
-  const head = (a, title, tags) => `<div class="head"><div><div class="when">${when(a)}</div><h2>${esc(title)}</h2><div style="margin-top:6px">${tags}</div></div>${scoreRing(a.effectiveness_score)}</div>`;
+  const head = (a, title, tags) => `<div class="head"><div><div class="when">${when(a)}</div><h2>${esc(title)}</h2><div style="margin-top:6px">${tags}</div></div>${scoreRing(valueOf(a), a.goal_score != null ? "Valore per i tuoi obiettivi" : "Efficacia")}</div>`;
   $("#workout-list").innerHTML = `<div class="card legend-card">${filter !== "other" ? `<div class="score-legend-title">Zone di frequenza cardiaca</div>${zoneLegend()}` : ""}${scoreLegend()}</div>` + list.map((a) => isRun(a) ? `
     <div class="card workout">
       ${head(a, a.name || "Corsa", `<span class="tag">${sportLabel(a)}</span> <span class="tag">${TYPE_LABELS[a.workout_type] || "–"}</span>`)}
@@ -292,6 +351,8 @@ function renderWorkouts() {
         ${a.elevation_gain_m ? kpi(Math.round(a.elevation_gain_m), "D+ m") : ""}
       </div>
       ${zoneBar(a.hr_zone_s)}
+      ${goalChips(a)}
+      ${a.goal_breakdown?.text ? `<p class="goal-text">${esc(a.goal_breakdown.text)}</p>` : ""}
       <p>${esc(a.effectiveness_text || "Analisi in arrivo alla prossima sincronizzazione.")}</p>
     </div>` : `
     <div class="card workout">
@@ -302,6 +363,8 @@ function renderWorkouts() {
         ${a.avg_hr ? kpi(Math.round(a.avg_hr), "FC media") : ""}
         ${a.trimp ? kpi(Math.round(a.trimp), "Carico") : ""}
       </div>
+      ${goalChips(a)}
+      ${a.goal_breakdown?.text ? `<p class="goal-text">${esc(a.goal_breakdown.text)}</p>` : ""}
       ${a.effectiveness_text ? `<p>${esc(a.effectiveness_text)}</p>` : ""}
     </div>`).join("");
 }
@@ -332,27 +395,39 @@ function predictionHtml(r) {
 }
 
 // ---------- gare ----------
+const kindOf = (r) => r.kind || "race";
+function goalLine(r) {
+  if (kindOf(r) === "capacity") {
+    const v = r.target_value; const k = r.capacity_key;
+    const txt = ["base", "threshold"].includes(k) ? fmtPace(v) : k === "durability" ? `${v} km-sforzo` : k === "climb" ? `${v} m D+ a settimana` : v;
+    return `${CAP[k]?.[0] || k}: ${txt}`;
+  }
+  const dist = r.distance_km ? `${r.distance_km} km${r.elevation_gain_m ? ` · ${r.elevation_gain_m} m D+` : ""}` : "";
+  return `${kindOf(r) === "race" ? (r.terrain === "trail" ? "Trail" : "Strada") + " · " : ""}${dist}${r.location ? ` · ${esc(r.location)}` : ""}`;
+}
 function renderRaces() {
   const today = isoDay(new Date());
-  const up = state.races.filter((r) => r.race_date >= today);
-  const past = state.races.filter((r) => r.race_date < today).reverse();
+  const open = (r) => !r.result_time_s && (!r.race_date || r.race_date >= today);
+  const order = (a, b) => (a.race_date || "9999").localeCompare(b.race_date || "9999");
+  const up = state.races.filter(open).sort((a, b) => "ABC".indexOf(a.priority) - "ABC".indexOf(b.priority) || order(a, b));
+  const past = state.races.filter((r) => !open(r)).sort(order).reverse();
   const card = (r, future) => `
-    <div class="card">
+    <div class="card${r.priority === "A" && future ? " goal-a" : ""}">
       <div class="row race-head">
-        <div><h2>${esc(r.name)} <span class="tag">Priorità ${r.priority}</span></h2>
-          <span class="muted">${fmtDate(r.race_date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${r.terrain === "trail" ? "Trail" : "Strada"} · ${r.distance_km} km${r.elevation_gain_m ? ` · ${r.elevation_gain_m} m D+` : ""}${r.location ? ` · ${esc(r.location)}` : ""}</span></div>
-        ${future ? `<div class="countdown">${Math.ceil((new Date(r.race_date) - new Date(today)) / 864e5)} gg</div>` : ""}
+        <div><h2>${esc(r.name)} <span class="tag tier-tag-${r.priority}">${TIER[r.priority] || r.priority}</span>${kindOf(r) !== "race" ? ' <span class="tag">Obiettivo personale</span>' : ""}</h2>
+          <span class="muted">${r.race_date ? `${kindOf(r) === "race" ? "" : "Entro il "}${fmtDate(r.race_date, { weekday: kindOf(r) === "race" ? "long" : undefined, day: "numeric", month: "long", year: "numeric" })} · ` : ""}${goalLine(r)}</span></div>
+        ${future && r.race_date ? `<div class="countdown">${Math.ceil((new Date(r.race_date) - new Date(today)) / 864e5)} gg</div>` : ""}
       </div>
-      ${future ? predictionHtml(r) : ""}
-      <p>${r.goal_time_s ? `Obiettivo ${fmtDur(r.goal_time_s)}${r.terrain === "trail" ? "" : ` (${fmtPace(r.goal_time_s / r.distance_km)})`}` : ""}${r.result_time_s ? ` · Risultato ${fmtDur(r.result_time_s)}` : ""}</p>
+      ${future && r.distance_km ? predictionHtml(r) : ""}
+      <p>${r.goal_time_s ? `Obiettivo ${fmtDur(r.goal_time_s)}${r.terrain === "trail" || !r.distance_km ? "" : ` (${fmtPace(r.goal_time_s / r.distance_km)})`}` : ""}${r.result_time_s ? ` · Risultato ${fmtDur(r.result_time_s)}` : ""}</p>
       ${r.notes ? `<p class="muted">${esc(r.notes)}</p>` : ""}
       ${r.url && /^https?:\/\//.test(r.url) ? `<p><a href="${esc(r.url)}" target="_blank" rel="noopener">Sito della gara</a></p>` : ""}
       <div class="actions"><button class="btn small" data-edit="${r.id}">Modifica</button>
       <button class="btn small" data-del="${r.id}">Elimina</button></div>
     </div>`;
-  $("#race-list").innerHTML = `<h2 class="section-title">In programma</h2>${up.map((r) => card(r, true)).join("") || '<p class="muted">Nessuna gara in programma.</p>'}<h2 class="section-title">Passate</h2>${past.map((r) => card(r, false)).join("") || '<p class="muted">Nessuna.</p>'}`;
+  $("#race-list").innerHTML = `<h2 class="section-title">Attivi</h2><p class="muted">A · stagionale: uno solo, pesa il 60% dello score. B · importanti: fino a 3, il 40%. C · generici: contano solo se non hai A o B.</p>${up.map((r) => card(r, true)).join("") || '<p class="muted">Nessun obiettivo attivo.</p>'}<h2 class="section-title">Passati</h2>${past.map((r) => card(r, false)).join("") || '<p class="muted">Nessuno.</p>'}`;
   document.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
-    if (!window.confirm("Eliminare questa gara?")) return;
+    if (!window.confirm("Eliminare questo obiettivo?")) return;
     const { error } = await sb.from("races").delete().eq("id", b.dataset.del);
     if (error) return alert(error.message);
     state.races = state.races.filter((r) => r.id !== b.dataset.del); renderRaces(); renderOverview();
@@ -360,14 +435,32 @@ function renderRaces() {
   document.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
     const r = state.races.find((x) => x.id === b.dataset.edit); const f = $("#race-form");
     if (!r) return;
-    f.elements.namedItem("name").value = r.name; f.race_date.value = r.race_date; f.terrain.value = r.terrain || "road";
-    f.distance_km.value = r.distance_km; f.elevation_gain_m.value = r.elevation_gain_m ?? "";
+    f.kind.value = kindOf(r); syncGoalForm();
+    f.elements.namedItem("name").value = r.name; f.race_date.value = r.race_date || ""; f.terrain.value = r.terrain || "road";
+    f.distance_km.value = r.distance_km ?? ""; f.elevation_gain_m.value = r.elevation_gain_m ?? "";
     f.location.value = r.location || ""; f.priority.value = r.priority;
+    f.capacity_key.value = r.capacity_key || "durability";
+    f.target_value.value = r.target_value == null ? "" : ["base", "threshold"].includes(r.capacity_key) ? fmtPace(r.target_value).replace("/km", "") : r.target_value;
     f.goal.value = r.goal_time_s ? fmtHms(r.goal_time_s) : ""; f.url.value = r.url || ""; f.notes.value = r.notes || "";
-    f.dataset.editId = r.id; f.querySelector("button[type=submit]").textContent = "Aggiorna gara";
+    f.dataset.editId = r.id; f.querySelector("button[type=submit]").textContent = "Aggiorna";
     f.closest("details").open = true; f.scrollIntoView({ behavior: "smooth" });
   }));
 }
+
+// Il form cambia campi in base al tipo: gara, tempo su distanza, capacità.
+function syncGoalForm() {
+  const f = $("#race-form"), k = f.kind.value;
+  f.querySelectorAll(".only-distance").forEach((el) => el.classList.toggle("hidden", k === "capacity"));
+  f.querySelectorAll(".only-capacity").forEach((el) => el.classList.toggle("hidden", k !== "capacity"));
+  f.querySelectorAll(".only-race").forEach((el) => el.classList.toggle("hidden", k !== "race"));
+  f.distance_km.required = k !== "capacity";
+  f.race_date.required = k === "race";
+  f.querySelector(".date-label").textContent = k === "race" ? "Data" : "Entro il (facoltativa)";
+  f.target_value.required = k === "capacity";
+  f.target_value.placeholder = { durability: "35", base: "6:00", threshold: "5:15", vo2: "52", climb: "1500" }[f.capacity_key.value];
+}
+$("#race-form").kind.addEventListener("change", syncGoalForm);
+$("#race-form").capacity_key.addEventListener("change", syncGoalForm);
 
 function fmtHms(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60);
@@ -377,15 +470,25 @@ function fmtHms(sec) {
 $("#race-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
-  const row = { name: f.get("name"), race_date: f.get("race_date"), distance_km: +f.get("distance_km"), terrain: f.get("terrain"), elevation_gain_m: f.get("elevation_gain_m") === "" ? null : +f.get("elevation_gain_m"), location: f.get("location") || null, priority: f.get("priority"), goal_time_s: parseDur(f.get("goal")), url: f.get("url") || null, notes: f.get("notes") || null };
-  const editId = e.target.dataset.editId;
+  const kind = f.get("kind"), cap = kind === "capacity", editId = e.target.dataset.editId;
+  const key = f.get("capacity_key"), tv = f.get("target_value");
+  const row = { kind, name: f.get("name"), race_date: f.get("race_date") || null, priority: f.get("priority"),
+    distance_km: cap ? null : +f.get("distance_km"), terrain: cap ? "road" : f.get("terrain"),
+    elevation_gain_m: cap || f.get("elevation_gain_m") === "" ? null : +f.get("elevation_gain_m"),
+    goal_time_s: cap ? null : parseDur(f.get("goal")),
+    capacity_key: cap ? key : null, target_value: cap ? (["base", "threshold"].includes(key) ? parseDur(tv) : +String(tv).replace(",", ".")) : null,
+    location: kind === "race" ? f.get("location") || null : null, url: kind === "race" ? f.get("url") || null : null, notes: f.get("notes") || null };
+  const today = isoDay(new Date());
+  const active = state.races.filter((r) => r.id !== editId && !r.result_time_s && (!r.race_date || r.race_date >= today));
+  const a = active.find((r) => r.priority === "A");
+  if (row.priority === "A" && a) return alert(`Puoi avere un solo obiettivo stagionale: ora è "${a.name}". Cambia prima la sua priorità.`);
+  if (row.priority === "B" && active.filter((r) => r.priority === "B").length >= 3) return alert("Hai già 3 obiettivi importanti: mettine uno in C prima di aggiungerne un altro.");
   const q = editId ? sb.from("races").update(row).eq("id", editId) : sb.from("races").insert(row);
   const { data, error } = await q.select().single();
   if (error) return alert(error.message);
   state.races = state.races.filter((r) => r.id !== data.id).concat(data);
-  state.races.sort((a, b) => a.race_date.localeCompare(b.race_date));
-  delete e.target.dataset.editId; e.target.querySelector("button[type=submit]").textContent = "Salva gara";
-  e.target.reset(); e.target.closest("details").open = false; renderRaces(); renderOverview();
+  delete e.target.dataset.editId; e.target.querySelector("button[type=submit]").textContent = "Salva";
+  e.target.reset(); syncGoalForm(); e.target.closest("details").open = false; renderRaces(); renderOverview();
 });
 
 // ---------- piano ----------
@@ -404,7 +507,7 @@ function renderPlan() {
   const items = state.planned.filter((w) => w.plan_id === plan.id);
   $("#plan-list").innerHTML = items.map((w) => {
     const done = w.completed_activity_id && byId.get(w.completed_activity_id);
-    const status = w.workout_type === "rest" ? ["todo", "Riposo"] : done ? ["done", `✓ Fatto · ${done.effectiveness_score ?? "–"}/100`] : w.day < today ? ["missed", "✗ Saltato"] : ["todo", "Da fare"];
+    const status = w.workout_type === "rest" ? ["todo", "Riposo"] : done ? ["done", `✓ Fatto · ${valueOf(done) ?? "–"}/100`] : w.day < today ? ["missed", "✗ Saltato"] : ["todo", "Da fare"];
     const move = !done ? moveControls(w) : "";
     const target = [w.target_distance_km && `${w.target_distance_km} km`, w.target_duration_min && `${w.target_duration_min} min`, w.target_pace, w.target_hr_zone].filter(Boolean).join(" · ");
     return `<div class="card plan-item"><div class="day">${fmtDate(w.day, { weekday: "short", day: "numeric", month: "short" })}</div>
@@ -438,7 +541,7 @@ function renderPlanVsDone() {
     const away = state.planned.filter((w) => w.original_day === iso && w.day !== iso).map((w) => `<span class="muted"><s>${esc(w.title)}</s> <span class="moved">→ spostata a ${shortDay(w.day)}</span></span>`);
     const prev = [...planTxt, ...schedTxt, ...away].join("<br>") || `<span class="muted">${rest ? esc(rest.title) : "Riposo"}</span>`;
     // fatto
-    const done = acts.map((a) => `${sportLabel(a)} ${isRun(a) ? `${((a.distance_m || 0) / 1000).toFixed(1)} km` : fmtHours(a.duration_s || 0)}${a.effectiveness_score != null ? ` · ${a.effectiveness_score}/100` : ""}`).join("<br>") || '<span class="muted">–</span>';
+    const done = acts.map((a) => `${sportLabel(a)} ${isRun(a) ? `${((a.distance_m || 0) / 1000).toFixed(1)} km` : fmtHours(a.duration_s || 0)}${valueOf(a) != null ? ` · ${valueOf(a)}/100` : ""}`).join("<br>") || '<span class="muted">–</span>';
     // esito
     const tgt = plan.reduce((s, w) => s + (w.target_distance_km || 0), 0);
     const km = runs.reduce((s, a) => s + (a.distance_m || 0), 0) / 1000;

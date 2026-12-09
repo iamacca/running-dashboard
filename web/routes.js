@@ -83,7 +83,7 @@ function renderLongs() {
 
 function nextARaceTrail() {
   const t = todayIso();
-  const r = ctx.state.races.filter((x) => x.race_date >= t).sort((a, b) => (a.priority === "A" ? -1 : 0) - (b.priority === "A" ? -1 : 0) || a.race_date.localeCompare(b.race_date))[0];
+  const r = ctx.state.races.filter((x) => (x.kind || "race") === "race" && x.race_date >= t).sort((a, b) => (a.priority === "A" ? -1 : 0) - (b.priority === "A" ? -1 : 0) || a.race_date.localeCompare(b.race_date))[0];
   return r ? { trail: r.terrain === "trail", name: r.name } : null;
 }
 

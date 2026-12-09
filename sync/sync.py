@@ -132,7 +132,10 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garm
     # Fotografia di oggi delle capacità e dei gap, per la dashboard e per il coach.
     today = datetime.now(timezone.utc).date()
     if goals_on:
-        db.update("athlete_settings", {"id": 1}, {"capacities": gl.snapshot(goals, cap_history, today, hr)})
+        start = min(daily) if daily else today
+        load = an.load_series(daily, start, today) if daily else {}
+        ctl, atl = load.get(today, (0.0, 0.0))
+        db.update("athlete_settings", {"id": 1}, {"capacities": gl.snapshot(goals, cap_history, today, hr, ctl, atl)})
     print("Analizzate:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nessuna")
 
 

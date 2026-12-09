@@ -244,3 +244,39 @@ canvas { max-height: 280px; }
 .score-band:first-child .range, .score-band:first-child strong { color: var(--c); }
 @media (max-width: 900px) { .score-bands { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .score-bands { grid-template-columns: 1fr; } }
+
+/* Score obiettivo: capacità, gap e seduta con più valore (Panoramica), chip per obiettivo (Allenamenti) */
+.goals-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.goals-panel:empty { display: none; }
+.goals-panel .card { margin-bottom: 0; }
+.kicker-s { font: 600 11px var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.countdown.small { font-size: 36px; }
+.cap-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.cap-name { font-weight: 600; font-size: 14px; }
+.cap-val { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cap-val .muted { font-size: 12px; }
+.cap-bar { grid-column: 1 / -1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.cap-bar span { display: block; height: 100%; border-radius: 999px; background: var(--text-secondary); }
+.cap-row.focus .cap-bar span { background: var(--accent); }
+.accent-tag { background: var(--accent); color: var(--on-accent); margin-left: 4px; }
+.other-goals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.goal-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.gchip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--surface-2); font-size: 13px; color: var(--text-secondary); }
+.gchip b { color: var(--text-primary); font-weight: 600; }
+.goal-chips .gchip:not(.exec) { font-family: var(--display); font-weight: 800; font-size: 18px; color: var(--text-primary); padding-right: 12px; }
+.goal-chips .gchip:not(.exec) b { font-family: var(--body); font-weight: 600; font-size: 13px; color: var(--text-secondary); }
+.gchip.exec { padding-right: 12px; }
+.gchip.exec b { font-family: var(--display); font-weight: 800; font-size: 18px; }
+.gchip.tier-A { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.other-goals .gchip { padding-right: 12px; }
+.goal-text { color: var(--text-primary); }
+.score.small { width: 44px; height: 44px; font-size: 18px; }
+.score.small::before { inset: 4px; }
+.next-opt { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.next-opt strong { font-size: 15px; }
+.next-opt .muted { margin: 2px 0 0; }
+.next-opt.best strong { color: var(--accent); }
+.next-rest { padding: 10px 12px; margin: 8px 0; border-radius: 12px; background: var(--surface-2); color: var(--warning); font-weight: 600; font-size: 14px; }
+.small-note { margin-top: 8px; font-size: 12px; }
+.tier-tag-A { background: var(--accent); color: var(--on-accent); }
+.card.goal-a { box-shadow: inset 0 0 0 2px var(--accent); }
