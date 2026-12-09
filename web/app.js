@@ -629,14 +629,18 @@ document.addEventListener("click", async (e) => {
 // ---------- impostazioni ----------
 function renderSettings() {
   const s = state.settings || {}; const f = $("#settings-form");
-  f.hr_max.value = s.hr_max ?? ""; f.hr_rest.value = s.hr_rest ?? ""; f.lthr.value = s.lthr ?? "";
-  f.threshold_pace.value = s.threshold_pace_s_per_km ? fmtPace(s.threshold_pace_s_per_km).replace("/km", "") : "";
+  // Parametri FC in sola lettura: li scrive il sync da Garmin (athlete_settings.garmin_hr).
+  const g = s.garmin_hr || {};
+  const val = (k) => g[k] ?? s[k];
+  const items = [["FC massima", val("hr_max"), "bpm"], ["FC a riposo", val("hr_rest"), "bpm, media 7 giorni"], ["FC di soglia", val("lthr"), "bpm"], ["Passo di soglia", val("threshold_pace_s_per_km") ? fmtPace(val("threshold_pace_s_per_km")).replace("/km", "") : null, "min/km"]];
+  $("#garmin-params").innerHTML = items.map(([l, v, u]) => `<div class="gp"><div class="label">${l}</div><div class="value">${v ?? "–"}</div><div class="sub">${v != null ? u : "stimato dai tuoi dati"}</div></div>`).join("")
+    + `<p class="muted gp-note">${g.updated ? `Da Garmin, aggiornati il ${fmtDate(g.updated, { day: "numeric", month: "long" })}.` : "Arriveranno da Garmin alla prossima sincronizzazione."}</p>`;
   f.utmb_index.value = s.utmb_index ?? ""; f.itra_score.value = s.itra_score ?? "";
 }
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target; const n = (v) => (v === "" ? null : +v);
-  const row = { id: 1, hr_max: n(f.hr_max.value), hr_rest: n(f.hr_rest.value), lthr: n(f.lthr.value), threshold_pace_s_per_km: parseDur(f.threshold_pace.value), utmb_index: n(f.utmb_index.value), itra_score: n(f.itra_score.value), updated_at: new Date().toISOString() };
+  const row = { id: 1, utmb_index: n(f.utmb_index.value), itra_score: n(f.itra_score.value), updated_at: new Date().toISOString() };
   const { error } = await sb.from("athlete_settings").upsert(row);
   $("#settings-msg").textContent = error ? `Errore: ${error.message}` : "Salvato. Le analisi si aggiornano alla prossima sincronizzazione.";
 });

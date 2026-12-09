@@ -173,12 +173,10 @@
       <section id="tab-settings" class="tab hidden">
         <div class="card">
           <h2>Parametri atleta</h2>
-          <p class="muted">Servono per zone di FC e carico. Se li lasci vuoti li stimo dai tuoi dati. UTMB Index e indice ITRA (dal tuo profilo su utmb.world e itra.run) aiutano il coach a calibrare i piani trail.</p>
+          <p class="muted">FC e soglia arrivano da Garmin a ogni sincronizzazione: servono per zone di FC, carico e score. Per cambiarle aggiornale su Garmin Connect o fai un test di soglia con l'orologio.</p>
+          <div id="garmin-params" class="garmin-params"></div>
+          <p class="muted">UTMB Index e indice ITRA (dal tuo profilo su utmb.world e itra.run) aiutano il coach a calibrare i piani trail.</p>
           <form id="settings-form" class="form-grid">
-            <label>FC massima<input name="hr_max" type="number"></label>
-            <label>FC a riposo<input name="hr_rest" type="number"></label>
-            <label>FC di soglia (LTHR)<input name="lthr" type="number"></label>
-            <label>Passo soglia (m:ss/km)<input name="threshold_pace" placeholder="4:30"></label>
             <label>UTMB Index<input name="utmb_index" type="number" min="0" max="1000"></label>
             <label>Indice ITRA<input name="itra_score" type="number" min="0" max="1000"></label>
             <button type="submit">Salva</button>

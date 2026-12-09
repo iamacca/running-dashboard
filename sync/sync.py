@@ -17,18 +17,23 @@ from supabase_client import Supabase
 
 def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garmin_hr: dict | None = None) -> None:
     settings_row = (db.select("athlete_settings", {"id": "eq.1"}) or [None])[0] or {}
-    # I valori inseriti a mano nella dashboard vincono; altrimenti si usano quelli di Garmin.
+    # Valgono quelli di Garmin (in sola lettura nella dashboard). Se Garmin non risponde si usano
+    # gli ultimi letti (garmin_hr) o quelli vecchi inseriti a mano; altrimenti stima dai dati.
     src = {}
+    saved = settings_row.get("garmin_hr") or {}
     for k in ("hr_max", "hr_rest", "lthr", "threshold_pace_s_per_km"):
-        if settings_row.get(k):
-            src[k] = "a mano"
-        elif (garmin_hr or {}).get(k):
+        if (garmin_hr or {}).get(k):
             settings_row[k] = garmin_hr[k]
             src[k] = "Garmin"
+        elif saved.get(k):
+            settings_row[k] = saved[k]
+            src[k] = "Garmin (ultimo letto)"
+        elif settings_row.get(k):
+            src[k] = "a mano"
     # Solo l'origine nei log (repo pubblico): mai i valori.
     print("Parametri FC:", ", ".join(f"{k} {v}" for k, v in src.items()) or "stimati")
     if garmin_hr:
-        # Salvati a parte, così la dashboard li mostra e i valori a mano restano un override.
+        # Salvati a parte: la dashboard li mostra in sola lettura.
         try:
             db.update("athlete_settings", {"id": 1}, {"garmin_hr": {**garmin_hr, "updated": date.today().isoformat()}})
         except Exception:
