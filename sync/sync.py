@@ -18,10 +18,21 @@ from supabase_client import Supabase
 def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garmin_hr: dict | None = None) -> None:
     settings_row = (db.select("athlete_settings", {"id": "eq.1"}) or [None])[0] or {}
     # I valori inseriti a mano nella dashboard vincono; altrimenti si usano quelli di Garmin.
-    for k, v in (garmin_hr or {}).items():
-        if not settings_row.get(k):
-            settings_row[k] = v
-    print("Parametri FC:", ", ".join(k for k in ("hr_max", "hr_rest", "lthr") if settings_row.get(k)) or "stimati")
+    src = {}
+    for k in ("hr_max", "hr_rest", "lthr", "threshold_pace_s_per_km"):
+        if settings_row.get(k):
+            src[k] = "a mano"
+        elif (garmin_hr or {}).get(k):
+            settings_row[k] = garmin_hr[k]
+            src[k] = "Garmin"
+    # Solo l'origine nei log (repo pubblico): mai i valori.
+    print("Parametri FC:", ", ".join(f"{k} {v}" for k, v in src.items()) or "stimati")
+    if garmin_hr:
+        # Salvati a parte, così la dashboard li mostra e i valori a mano restano un override.
+        try:
+            db.update("athlete_settings", {"id": 1}, {"garmin_hr": {**garmin_hr, "updated": date.today().isoformat()}})
+        except Exception:
+            print("Valori Garmin non salvati: manca la migrazione 2026-12-09_garmin_hr.sql")
     history = db.select("activities", {"select": "id,start_time,sport,duration_s,max_hr,trimp,distance_m,elevation_gain_m,"
                                                  "avg_hr,vo2max,workout_type,decoupling_pct", "order": "start_time.asc"})
     s = an.Settings.from_row(settings_row).filled(history + acts)
@@ -82,9 +93,13 @@ def analyse_and_save(db: Supabase, acts: list[dict], fits: dict[str, dict], garm
             continue
         fit = fits.get(a["id"], {"records": [], "laps": a.get("laps") or []})
         zones = an.zone_seconds(fit["records"], bounds, a.get("avg_hr"), a.get("duration_s"))
+        if not fit["records"] and a.get("hr_zone_s") and sum(1 for z in a["hr_zone_s"] if z) > 1:
+            # Senza FIT teniamo le zone già calcolate dal FIT, invece di mettere tutta la corsa
+            # nella zona della FC media (che fa sembrare medi anche i facili).
+            zones = [float(z) for z in a["hr_zone_s"]]
         p = planned_by_day.get(day.isoformat())
         wtype = an.classify(a, zones, fit["laps"], race_dates, p)
-        decoup = an.decoupling(fit["records"])
+        decoup = an.decoupling(fit["records"]) if fit["records"] else a.get("decoupling_pct")
         t = an.trimp(a.get("duration_s"), a.get("avg_hr"), s)
 
         start = min(daily) if daily else day
@@ -132,12 +147,24 @@ def main():
         acts = db.select("activities", {"order": "start_time.asc"})
         for a in acts:
             a.pop("synced_at", None)
-        garmin_hr = {}
+        garmin_hr, fits = {}, {}
         try:
-            garmin_hr = GarminPersonalAPI().hr_settings()
+            g = GarminPersonalAPI()
+            garmin_hr = g.hr_settings()
+            # Riscarica i FIT delle corse: senza, le zone FC si perdono e la classificazione sbaglia.
+            for a in acts:
+                if not is_run_sport(a.get("sport")):
+                    continue
+                raw_fit = g.fit_file(a["id"])
+                if raw_fit:
+                    try:
+                        fits[a["id"]] = parse_fit(raw_fit)
+                    except Exception as e:
+                        print(f"  FIT illeggibile: {type(e).__name__}")
+            print(f"FIT riscaricati: {len(fits)} su {sum(is_run_sport(a.get('sport')) for a in acts)} corse")
         except SystemExit:
-            pass
-        analyse_and_save(db, acts, {}, garmin_hr)
+            print("Garmin non raggiungibile: ricalcolo senza FIT")
+        analyse_and_save(db, acts, fits, garmin_hr)
         return
 
     g = GarminPersonalAPI()

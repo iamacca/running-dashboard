@@ -24,6 +24,7 @@ create table if not exists athlete_settings (
   utmb_index int,            -- UTMB Index generale
   itra_score int,            -- ITRA Performance Index
   capacities jsonb,          -- capacità attuali e gap per obiettivo (sync/goals.py)
+  garmin_hr jsonb,           -- FC max, riposo, soglia, passo soglia letti da Garmin a ogni sync
   weekly_schedule jsonb,     -- settimana tipo: {"mon": {"acts": ["crossfit"], "note": ""}, ...}; acts: road, trail, crossfit, swim
   updated_at timestamptz default now()
 );
